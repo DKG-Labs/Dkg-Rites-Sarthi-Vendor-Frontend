@@ -2,7 +2,8 @@
 // Raising an Inspection Call Form - ERC Raw Material, Process, Final stages
 // Based on SARTHI specification for Indian Railways inspection management
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { findDuplicateActiveCall } from '../utils/ercCallDuplicateValidation';
 import {
   // COMPANY_UNIT_MASTER, // Commented out - now using POI API instead of mock data
   // MANUFACTURER_MASTER,
@@ -419,6 +420,8 @@ export const RaiseInspectionCallForm = ({
   selectedItem = null,
   selectedSubPO = null,
   vendorId = null,
+  vendorCode = '',
+  existingCalls = [],
   onSubmit,
   isLoading = false,
   isModifyMode = false,
@@ -2713,7 +2716,46 @@ export const RaiseInspectionCallForm = ({
 
 
 
+  const submitLockRef = useRef(false);
+
+  const duplicateActiveCall = useMemo(() => {
+    if (isModifyMode || isViewMode) return null;
+    if (!formData.type_of_call || !formData.po_serial_no) return null;
+    if (!poiCode && !formData.unit_name) return null;
+    return findDuplicateActiveCall(existingCalls, {
+      vendorId: vendorCode || vendorId,
+      placeOfInspection: poiCode,
+      companyName: formData.company_name,
+      unitName: formData.unit_name,
+      poNo: formData.po_no,
+      poSerialNo: formData.po_serial_no,
+      typeOfCall: formData.type_of_call
+    });
+  }, [
+    isModifyMode,
+    isViewMode,
+    existingCalls,
+    vendorCode,
+    vendorId,
+    poiCode,
+    formData.company_name,
+    formData.unit_name,
+    formData.po_no,
+    formData.po_serial_no,
+    formData.type_of_call
+  ]);
+
   const handleSubmit = () => {
+    if (duplicateActiveCall) {
+      setNotification({
+        message: `❌ Duplicate inspection call blocked: an active ${duplicateActiveCall.typeOfCall || formData.type_of_call} call (${duplicateActiveCall.icNumber}, status: ${duplicateActiveCall.status}) already exists for Unit/POI "${duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "${formData.po_serial_no}".`,
+        type: 'error'
+      });
+      return;
+    }
+    if (submitLockRef.current || isLoading) {
+      return;
+    }
     console.log('🚀 Submitting form data:', formData);
     console.log('📋 Validation starting...');
 
@@ -3115,7 +3157,10 @@ export const RaiseInspectionCallForm = ({
     console.log('🏗️ Unit Name:', filteredData.unit_name);
     console.log('📍 Full formData.company_id:', formData.company_id);
     console.log('📍 Full formData.unit_id:', formData.unit_id);
-    onSubmit(filteredData);
+    submitLockRef.current = true;
+    Promise.resolve(onSubmit(filteredData)).finally(() => {
+      submitLockRef.current = false;
+    });
   };
 
   const handleReset = () => {
@@ -4575,6 +4620,31 @@ export const RaiseInspectionCallForm = ({
               </div>
             )}
 
+            {duplicateActiveCall && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderLeft: '4px solid #dc2626',
+                borderRadius: '6px',
+                padding: '12px 16px',
+                margin: '8px 0 4px',
+                color: '#991b1b',
+                fontSize: '13.5px',
+                lineHeight: '1.5'
+              }}>
+                <span style={{ fontSize: '16px', marginTop: '1px' }}>⚠️</span>
+                <div>
+                  <strong>Duplicate Inspection Call Blocked ({duplicateActiveCall.icNumber} — {duplicateActiveCall.status})</strong>
+                  <div style={{ marginTop: '2px' }}>
+                    An active {duplicateActiveCall.typeOfCall || formData.type_of_call} call already exists for Unit/POI "{duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "{formData.po_serial_no}". Select a different Unit/Place of Inspection, PO Serial Number, or Inspection Stage to raise a new call.
+                  </div>
+                </div>
+              </div>
+            )}
+
             <SectionHeader title="Additional Information" />
 
             <div className="ric-form-grid">
@@ -4614,9 +4684,15 @@ export const RaiseInspectionCallForm = ({
                 type="button"
                 className="btn btn-primary"
                 onClick={handleSubmit}
-                disabled={isLoading || !formData.type_of_call || isPoiBlocked || isQuantityDecreased}
-                title={isPoiBlocked ? 'Call raising is blocked due to pending cancellation payment' : (isQuantityDecreased ? 'Modification not allowed: Call quantity cannot be decreased' : '')}
-                style={isQuantityDecreased ? { backgroundColor: '#9ca3af', borderColor: '#9ca3af', cursor: 'not-allowed' } : {}}
+                disabled={isLoading || !formData.type_of_call || isPoiBlocked || isQuantityDecreased || Boolean(duplicateActiveCall)}
+                title={
+                  isPoiBlocked
+                    ? 'Call raising is blocked due to pending cancellation payment'
+                    : duplicateActiveCall
+                      ? `Duplicate active call exists (${duplicateActiveCall.icNumber})`
+                      : (isQuantityDecreased ? 'Modification not allowed: Call quantity cannot be decreased' : '')
+                }
+                style={(isQuantityDecreased || duplicateActiveCall) ? { backgroundColor: '#9ca3af', borderColor: '#9ca3af', cursor: 'not-allowed' } : {}}
               >
                 {isLoading ? (isModifyMode ? 'Updating...' : 'Submitting...') : (isModifyMode ? 'Update Inspection Call' : 'Submit Inspection Call')}
               </button>

@@ -5,6 +5,7 @@ import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import { InstrumentForm } from '../components/CalibrationForms';
 import { getDetailedStatus, isProcessCallNo, PROCESS_INSPECTION_STARTED_STATUSES } from '../utils/statusMapper';
+import { findDuplicateActiveCall } from '../utils/ercCallDuplicateValidation';
 import InitialCalibrationRegistration from '../components/InitialCalibrationRegistration';
 import RaiseInspectionCallForm from '../components/RaiseInspectionCallForm';
 import { MasterUpdatingForm } from '../components/MasterUpdatingForm';
@@ -638,6 +639,9 @@ const VendorDashboardPage = ({ onBack }) => {
           uom: call.uom || '',
           scheduledDate: call.scheduledDate,
           unitName: call.unitName || call.placeOfInspection || 'N/A',
+          companyName: call.companyName || '',
+          placeOfInspection: call.placeOfInspection || '',
+          vendorId: call.vendorId || user?.userName || '',
           poSerialNo: call.poSerialNo || 'N/A',
           inspection_details: {
             inspector_name: call.ieName || 'N/A',
@@ -1171,7 +1175,35 @@ const VendorDashboardPage = ({ onBack }) => {
     setModifyingCall(null);
   };
 
+  const isSubmittingCallRef = useRef(false);
+
   const handleSubmitInspectionRequest = async (data) => {
+    if (isSubmittingCallRef.current) {
+      return;
+    }
+
+    const existingDuplicate = findDuplicateActiveCall(
+      [...requestedCalls, ...completedCalls],
+      {
+        vendorId: user?.userName || data.vendorId,
+        placeOfInspection: data.placeOfInspection,
+        companyName: data.company_name,
+        unitName: data.unit_name,
+        poNo: data.po_no,
+        poSerialNo: data.po_serial_no,
+        typeOfCall: data.type_of_call
+      }
+    );
+
+    if (existingDuplicate) {
+      setNotification({
+        message: `❌ Duplicate inspection call blocked: an active ${existingDuplicate.typeOfCall || data.type_of_call} call (${existingDuplicate.icNumber}, status: ${existingDuplicate.status}) already exists for Unit/POI "${existingDuplicate.unitName || data.unit_name || data.placeOfInspection}" and PO Serial No "${data.po_serial_no}".`,
+        type: 'error'
+      });
+      return;
+    }
+
+    isSubmittingCallRef.current = true;
     setIsLoading(true);
     try {
       // Step 1: Save inspection call data to DATABASE
@@ -1392,10 +1424,11 @@ const VendorDashboardPage = ({ onBack }) => {
       let errorMessage = error.message || 'Unknown error occurred';
       let errorDetails = '';
 
-      // Check if error has response data (from backend API)
-      if (error.response?.data) {
-        const backendError = error.response.data;
-        errorMessage = backendError.message || backendError.error || errorMessage;
+      // Check if error has response data (from httpClient ApiError or axios-style response)
+      const backendPayload = error.response?.data || error.data;
+      if (backendPayload) {
+        const backendError = backendPayload;
+        errorMessage = backendError?.responseStatus?.message || backendError.message || backendError.error || errorMessage;
 
         // Check for validation errors
         if (backendError.validationErrors) {
@@ -1425,6 +1458,7 @@ const VendorDashboardPage = ({ onBack }) => {
         type: 'error'
       });
     } finally {
+      isSubmittingCallRef.current = false;
       setIsLoading(false);
     }
   };
@@ -5695,6 +5729,8 @@ const VendorDashboardPage = ({ onBack }) => {
                 inventoryEntries={inventoryEntries}
                 availableHeatNumbers={availableHeatNumbers}
                 vendorId={currentUser.id}
+                vendorCode={user?.userName || ''}
+                existingCalls={[...requestedCalls, ...completedCalls]}
                 onSubmit={handleSubmitInspectionRequest}
                 isLoading={isLoading}
                 completeDiversionSrNos={completeDiversionSrNos}
@@ -6285,6 +6321,8 @@ const VendorDashboardPage = ({ onBack }) => {
                     inventoryEntries={inventoryEntries}
                     availableHeatNumbers={availableHeatNumbers}
                     vendorId={currentUser.id}
+                    vendorCode={user?.userName || ''}
+                    existingCalls={[...requestedCalls, ...completedCalls]}
                     onSubmit={isViewOnlyMode ? handleCloseInspectionModal : (isModifyMode ? handleSubmitModifyRequest : handleSubmitInspectionRequest)}
                     isLoading={isLoading}
                     isModifyMode={isModifyMode}
