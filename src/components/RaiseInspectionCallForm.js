@@ -42,9 +42,9 @@ const MultiSelectDropdown = ({ options = [], selectedValues = [], onChange, plac
       const s1 = String(sv).trim();
       const s2 = String(optVal).trim();
       if (s1 === s2) return true;
-      const m1 = s1.match(/[^/]+\/([^/]+)\//);
+      const m1 = s1.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
       const ic1 = m1 ? m1[1] : s1;
-      const m2 = s2.match(/[^/]+\/([^/]+)\//);
+      const m2 = s2.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
       const ic2 = m2 ? m2[1] : s2;
       return ic1 && ic2 && ic1.toUpperCase() === ic2.toUpperCase();
     });
@@ -58,9 +58,9 @@ const MultiSelectDropdown = ({ options = [], selectedValues = [], onChange, plac
         const s1 = String(sv).trim();
         const s2 = String(value).trim();
         if (s1 === s2) return false;
-        const m1 = s1.match(/[^/]+\/([^/]+)\//);
+        const m1 = s1.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
         const ic1 = m1 ? m1[1] : s1;
-        const m2 = s2.match(/[^/]+\/([^/]+)\//);
+        const m2 = s2.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
         const ic2 = m2 ? m2[1] : s2;
         return !(ic1 && ic2 && ic1.toUpperCase() === ic2.toUpperCase());
       });
@@ -84,9 +84,9 @@ const MultiSelectDropdown = ({ options = [], selectedValues = [], onChange, plac
       const s1 = String(o.value || '').trim();
       const s2 = String(val || '').trim();
       if (s1 === s2) return true;
-      const m1 = s1.match(/[^/]+\/([^/]+)\//);
+      const m1 = s1.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
       const ic1 = m1 ? m1[1] : s1;
-      const m2 = s2.match(/[^/]+\/([^/]+)\//);
+      const m2 = s2.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
       const ic2 = m2 ? m2[1] : s2;
       return ic1 && ic2 && ic1.toUpperCase() === ic2.toUpperCase();
     });
@@ -743,7 +743,7 @@ export const RaiseInspectionCallForm = ({
               formData.process_rm_ic_numbers.forEach(preSelected => {
                 if (!existingValues.has(preSelected)) {
                   // Derive call number from this value (same pattern as above)
-                  const callNoMatch = preSelected.match(/[^/]+\/([^/]+)\//);
+                  const callNoMatch = preSelected.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
                   const callNo = callNoMatch ? callNoMatch[1] : preSelected;
                   formattedData.push({
                     certificate_no: preSelected,
@@ -764,7 +764,7 @@ export const RaiseInspectionCallForm = ({
             // Still inject pre-selected values so they show in modify mode
             if (isModifyMode && formData.process_rm_ic_numbers && formData.process_rm_ic_numbers.length > 0) {
               const fallback = formData.process_rm_ic_numbers.map(preSelected => {
-                const callNoMatch = preSelected.match(/[^/]+\/([^/]+)\//);
+                const callNoMatch = preSelected.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
                 const callNo = callNoMatch ? callNoMatch[1] : preSelected;
                 return { certificate_no: preSelected, ic_number: callNo, label: preSelected };
               });
@@ -938,7 +938,7 @@ export const RaiseInspectionCallForm = ({
 
               // Extract call number from certificate number for API call
               // Certificate format: "ANYPART/ER-01080001/ANYPART" → Call number: "ER-01080001"
-              const callNoMatch = certificateNo.match(/[^/]+\/([^/]+)\//);
+              const callNoMatch = certificateNo.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
               const callNo = callNoMatch ? callNoMatch[1] : certificateNo;
               console.log(`  ✂️ Extracted call number: ${callNo}`);
 
@@ -1046,7 +1046,7 @@ export const RaiseInspectionCallForm = ({
 
           // Extract call number from certificate number
           // Certificate format: "ANYPART/ER-01080001/ANYPART" → Call number: "ER-01080001"
-          const callNoMatch = firstCertificateNo.match(/[^/]+\/([^/]+)\//);
+          const callNoMatch = firstCertificateNo.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
           const callNo = callNoMatch ? callNoMatch[1] : firstCertificateNo;
 
           console.log(`  📋 Extracted call number: ${callNo}`);
@@ -1419,7 +1419,7 @@ export const RaiseInspectionCallForm = ({
 
         // Extract Request IDs from all selected Process IC numbers
         const requestIds = (formData.final_process_ic_numbers || []).map(processCert => {
-          const callNoMatch = processCert.match(/[^/]+\/([^/]+)\//);
+          const callNoMatch = processCert.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
           return callNoMatch ? callNoMatch[1] : processCert;
         }).filter(Boolean);
 
@@ -1969,7 +1969,7 @@ export const RaiseInspectionCallForm = ({
 
             // Step 2: Get heat numbers from the selected RM IC
             // Extract call number from RM IC number for API call
-            const callNoMatch = rmIcNumber.match(/[^/]+\/([^/]+)\//);
+            const callNoMatch = rmIcNumber.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
             const callNo = callNoMatch ? callNoMatch[1] : rmIcNumber;
 
             const heatResponse = await inspectionCallService.getHeatNumbersByRmIcNumber(callNo, true);

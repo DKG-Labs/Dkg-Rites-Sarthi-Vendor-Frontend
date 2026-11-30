@@ -19,9 +19,11 @@ import { getStoredUser } from '../services/authService';
 const normalizeIc = (ic) => {
   if (!ic) return ic;
 
-  const parts = ic.split('/');
+  // E/ER-02040020/RAHIV (or with railway: E/NR/ER-02040020/RAHIV) → ER-02040020
+  const call = String(ic).match(/(?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+/i);
+  if (call) return call[0].toUpperCase();
 
-  // E/ER-02040020/RAHIV → ER-02040020
+  const parts = ic.split('/');
   if (parts.length >= 2) {
     return parts[1];
   }
@@ -785,7 +787,7 @@ const inspectionCallService = {
     try {
       // Extract call number from RM IC number
       // Format: "ANYPART/ER-01150001/ANYPART" → "ER-01150001"
-      const callNoMatch = rmIcNumber.match(/[^/]+\/([^/]+)\//);
+      const callNoMatch = rmIcNumber.match(/\/((?:ER|EP|EF|SF|RPP|RPF|RDP|RDF)-\d+)\//i);
       const callNo = callNoMatch ? callNoMatch[1] : rmIcNumber;
 
       console.log(`📋 Fetching PO number for RM IC: ${rmIcNumber}, Call No: ${callNo}`);
