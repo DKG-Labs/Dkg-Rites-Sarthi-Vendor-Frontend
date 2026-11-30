@@ -811,16 +811,12 @@ const inspectionCallService = {
     try {
       console.log(`📊 Fetching heat summary for Heat: ${heatNo}, PO: ${poNo}, CallNo: ${callNo}, Vendor: ${vendorCode}`);
 
-      const params = new URLSearchParams();
+      // Query params, not path: heat nos like "J853597/J853601" contain '/', which the server rejects in a path
+      const params = new URLSearchParams({ heatNo, poNo });
       if (callNo) params.append('callNo', callNo);
       if (vendorCode) params.append('vendorCode', vendorCode);
 
-      const queryString = params.toString();
-      const url = queryString 
-        ? `/processIe/getManufaturedQtyOfPo/${encodeURIComponent(heatNo)}/${encodeURIComponent(poNo)}?${queryString}`
-        : `/processIe/getManufaturedQtyOfPo/${encodeURIComponent(heatNo)}/${encodeURIComponent(poNo)}`;
-
-      const response = await httpClient.get(url);
+      const response = await httpClient.get(`/processIe/getManufaturedQtyOfPo?${params}`);
       return response;
     } catch (error) {
       console.error('Error fetching heat summary data:', error);
@@ -864,7 +860,7 @@ const inspectionCallService = {
       // The certificate number is stored in inspection_complete_details.CERTIFICATE_NO
       // and the IC number is in inspection_complete_details.CALL_NO
       const response = await httpClient.get(
-        `/raw-material/ic-by-certificate/${encodeURIComponent(certificateNo)}`
+        `/raw-material/ic-by-certificate?certificateNo=${encodeURIComponent(certificateNo)}`
       );
 
       console.log(`✅ Successfully fetched RM IC details:`, response);
