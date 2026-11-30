@@ -13,17 +13,19 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
     const [loading, setLoading] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [plantDetails, setPlantDetails] = useState([]);
-    const vendorUsername = sessionStorage.getItem('vendorUsername') || ':41647';
+    const vendorCode = sessionStorage.getItem('vendorCode') || '';
     const [formData, setFormData] = useState({
         type: 'Stress Bench',
         shedsLines: ''
     });
 
+    const selectedPlant = JSON.parse(localStorage.getItem('selectedPlant')) || {};
+
 
     useEffect(() => {
         const fetchDetails = async () => {
             try {
-                const response = await apiService.getPlantDetails(vendorUsername);
+                const response = await apiService.getPlantDetails(vendorCode);
                 if (response && response.responseData) {
                     setPlantDetails(response.responseData);
                 }
@@ -32,7 +34,7 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
             }
         };
         fetchDetails();
-    }, [vendorUsername]);
+    }, [vendorCode]);
 
     const handleInputChange = (e) => {
         const { name, value } = e.target;
@@ -46,15 +48,19 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
             return;
         }
 
+        const userId = sessionStorage.getItem('userId') || 0;
+        const plantId = selectedPlant?.plantId || '';
+
         const plantDto = {
             id: editingId,
-            plantNameLocation: 'M/s ABC Sleepers - Nagpur Plant',
-            vendorCode: vendorUsername,
+            plantNameLocation: `${selectedPlant.plantName || ''} - ${selectedPlant.plantId || ''}`,
+            vendorCode: vendorCode,
             plantType: formData.type,
             numberOfSheds: parseInt(formData.shedsLines),
-            vendorId: 118,
-            createdBy: 118,
-            updatedBy: editingId ? 118 : null
+            vendorId: userId,
+            createdBy: userId,
+            updatedBy: editingId ? userId : null,
+            plantId: plantId
         };
 
         try {
@@ -115,19 +121,19 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
             <h3 style={{ color: '#1e293b', marginBottom: '16px' }}>Plant Profile Declaration</h3>
 
             {/* Form Section - Always visible to maintain layout */}
-            <div style={{ background: '#fff', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '24px' }}>
+            <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0', marginBottom: '16px' }}>
                 <>
-                    <h4 style={{ marginTop: 0, marginBottom: '20px', color: '#475569', fontSize: '14px', borderLeft: '4px solid #42818c', paddingLeft: '12px' }}>
+                    <h4 style={{ marginTop: 0, marginBottom: '12px', color: '#475569', fontSize: '14px', borderLeft: '4px solid #42818c', paddingLeft: '12px' }}>
                         {editingId ? 'Modify Plant Profile' : 'Add New Plant Profile'}
                     </h4>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
                         <div>
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Plant Name & Location</label>
-                            <input type="text" disabled value="M/s ABC Sleepers - Nagpur Plant" style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#64748b' }} />
+                            <input type="text" disabled value={`${selectedPlant.plantName || ''} - ${selectedPlant.plantId || ''}`} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#64748b' }} />
                         </div>
                         <div>
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Vendor Code</label>
-                            <input type="text" disabled value={vendorUsername} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#64748b' }} />
+                            <input type="text" disabled value={vendorCode} style={{ width: '100%', padding: '10px', borderRadius: '8px', border: '1px solid #cbd5e1', background: '#f8fafc', color: '#64748b' }} />
                         </div>
                         <div>
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '8px' }}>Type of Plant</label>
@@ -157,7 +163,7 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
                         </div>
                     </div>
 
-                    <div style={{ marginTop: '24px', display: 'flex', gap: '12px' }}>
+                    <div style={{ marginTop: '16px', display: 'flex', gap: '12px' }}>
                         <button
                             type="button"
                             onClick={(e) => { e.preventDefault(); handleSave(); }}
@@ -179,8 +185,8 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
             </div>
 
             {/* List Section */}
-            <div style={{ background: '#fff', padding: '24px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+            <div style={{ background: '#fff', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
                     <h4 style={{ margin: 0, color: '#475569', fontSize: '14px' }}>Added Plant Profiles ({profiles.length})</h4>
                 </div>
 
@@ -197,7 +203,7 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
                         <tbody>
                             {profiles.length === 0 ? (
                                 <tr>
-                                    <td colSpan="4" style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>
+                                    <td colSpan="4" style={{ padding: '28px', textAlign: 'center', color: '#94a3b8' }}>
                                         <div style={{ fontSize: '24px', marginBottom: '8px' }}>📋</div>
                                         No profiles added yet. Please use the form above.
                                     </td>
@@ -205,21 +211,18 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
                             ) : (
                                 profiles.map(profile => (
                                     <tr key={profile.id} style={{ borderBottom: '1px solid #f1f5f9', transition: 'background 0.2s' }}>
-                                        <td style={{ padding: '16px', fontWeight: '600', color: '#1e293b' }}>{profile.type}</td>
-                                        <td style={{ padding: '16px', color: '#475569' }}>
+                                        <td style={{ padding: '10px 16px', fontWeight: '600', color: '#1e293b' }}>{profile.type}</td>
+                                        <td style={{ padding: '10px 16px', color: '#475569' }}>
                                             {profile.shedsLines} {profile.type === 'Stress Bench' ? 'Sheds' : 'Lines'}
-                                            {([...plantDetails].reverse().find(d => d.plantType === (profile.type === 'Longline' ? 'Longline' : profile.type)))?.units && (
+                                            {profile.shedsLines > 0 && (
                                                 <div style={{ fontSize: '11px', color: '#64748b', marginTop: '4px' }}>
-                                                    {([...plantDetails].reverse().find(d => d.plantType === (profile.type === 'Longline' ? 'Longline' : profile.type))).units.map(u => {
-                                                        if (profile.type === 'Stress Bench' && u.toLowerCase().includes('line')) {
-                                                            return u.toLowerCase().replace('line', 'Shed').split(' ').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
-                                                        }
-                                                        return u;
-                                                    }).join(', ')}
+                                                    {Array.from({ length: parseInt(profile.shedsLines) }, (_, i) =>
+                                                        profile.type === 'Stress Bench' ? `Shed ${i + 1}` : `Line ${i + 1}`
+                                                    ).join(', ')}
                                                 </div>
                                             )}
                                         </td>
-                                        <td style={{ padding: '16px' }}>
+                                        <td style={{ padding: '10px 16px' }}>
                                             <span style={{
                                                 display: 'inline-flex',
                                                 alignItems: 'center',
@@ -233,7 +236,7 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
                                                 {profile.status}
                                             </span>
                                         </td>
-                                        <td style={{ padding: '16px', textAlign: 'right' }}>
+                                        <td style={{ padding: '10px 16px', textAlign: 'right' }}>
                                             <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                                                 <button
                                                     type="button"
@@ -280,7 +283,7 @@ const PlantProfileSection = ({ profiles, setProfiles, refreshProfiles }) => {
                     </table>
                 </div>
                 {profiles.some(p => p.status === STATUSES.LOCKED) && (
-                    <div style={{ marginTop: '20px', padding: '12px', background: '#f8fafc', borderRadius: '8px', fontSize: '12px', color: '#64748b', border: '1px solid #e2e8f0' }}>
+                    <div style={{ marginTop: '14px', padding: '12px', background: '#f8fafc', borderRadius: '8px', fontSize: '12px', color: '#64748b', border: '1px solid #e2e8f0' }}>
                         <strong>Note:</strong> Verified & Locked entries cannot be modified. Contact your IE for unlocking if changes are required.
                     </div>
                 )}

@@ -93,20 +93,100 @@ export const loginUser = async (loginId, password, loginType = 'IE') => {
 };
 
 /**
+ * Verify MFA OTP and complete login
+ * @param {string} transactionId - OTP Transaction ID from login response
+ * @param {string} otp - Entered OTP code
+ * @returns {Promise<Object>} Login response containing user data and JWT token
+ */
+export const verifyOtp = async (transactionId, otp) => {
+  try {
+    const response = await fetch(`${getBaseUrl()}/auth/verifyOtp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        transactionId: String(transactionId),
+        otp: String(otp).trim(),
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.responseStatus?.message || 'Invalid or expired OTP');
+    }
+
+    if (data.responseStatus?.statusCode !== 0) {
+      throw new Error(data.responseStatus?.message || 'OTP verification failed');
+    }
+
+    return data.responseData;
+  } catch (error) {
+    throw error;
+  }
+};
+
+export const resetPassword = async (identifier, newPassword) => {
+  try {
+    const response = await fetch(`${getBaseUrl()}/auth/forgot-password`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ identifier, newPassword }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.responseStatus?.message || 'Password reset failed');
+    }
+
+    if (data.responseStatus?.statusCode !== 0) {
+      throw new Error(data.responseStatus?.message || 'Password reset failed');
+    }
+
+    return data;
+  } catch (error) {
+    throw error;
+  }
+};
+
+/**
  * Store authentication data in localStorage
  * @param {Object} authData - Authentication data from login response
+ * @param {string} manualLoginId - Optional manually entered login ID (like :41647)
  */
-export const storeAuthData = (authData) => {
-  localStorage.setItem('authToken', authData.token);
+export const storeAuthData = (authData, manualLoginId = null) => {
+  const token = authData.token || '';
+  localStorage.setItem('authToken', token);
+  localStorage.setItem('token', token);
+  localStorage.setItem('railpad_token', token);
+  localStorage.setItem('sleeper_token', token);
+  try {
+    sessionStorage.setItem('authToken', token);
+    sessionStorage.setItem('token', token);
+  } catch (e) {}
+
   localStorage.setItem('userId', authData.userId);
-  localStorage.setItem('vendorCode', authData.userId);
+  
+  // Prioritize the manual ID because it might be the alphanumeric vendor code (:41647)
+  // while authData.userId and authData.userName might be numeric database IDs (135).
+  const canonVendorCode = manualLoginId || authData.userName || authData.userId;
+  localStorage.setItem('vendorCode', canonVendorCode);
+  
   localStorage.setItem('userName', authData.userName);
+  if (authData.vendorName) {
+    localStorage.setItem('vendorName', authData.vendorName);
+  }
   // Store roleName as a JSON string since it is now a list
   localStorage.setItem('roleName', JSON.stringify(Array.isArray(authData.roleName) ? authData.roleName : [authData.roleName]));
   localStorage.setItem('rio', authData.rio);
 
-  // Clear any previously active role
+  // Clear any previously active role and plant selection
   localStorage.removeItem('activeRole');
+  localStorage.removeItem('selectedRailPlant');
 };
 
 /**
@@ -152,7 +232,9 @@ export const getStoredUser = () => {
 
   return {
     userId: localStorage.getItem('userId'),
+    vendorCode: localStorage.getItem('vendorCode'),
     userName: localStorage.getItem('userName'),
+    vendorName: localStorage.getItem('vendorName'),
     roleName: roleName,
     rio: localStorage.getItem('rio'),
     token: token,
@@ -172,11 +254,21 @@ export const isAuthenticated = () => {
  */
 export const logoutUser = () => {
   localStorage.removeItem('authToken');
+  localStorage.removeItem('token');
+  localStorage.removeItem('railpad_token');
+  localStorage.removeItem('sleeper_token');
+  try {
+    sessionStorage.removeItem('authToken');
+    sessionStorage.removeItem('token');
+  } catch (e) {}
   localStorage.removeItem('userId');
+  localStorage.removeItem('vendorCode');
   localStorage.removeItem('userName');
+  localStorage.removeItem('vendorName');
   localStorage.removeItem('roleName');
   localStorage.removeItem('rio');
   localStorage.removeItem('activeRole');
+  localStorage.removeItem('selectedRailPlant');
 };
 
 /**

@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { apiService } from '../../services/api';
 import InventoryForm from '../sleeperGeneral/inventoryManagement/InventoryForm';
-import ShiftProductionForm from '../sleeperGeneral/sections/ShiftProductionForm';
+// Loaded on demand so the large form is split into its own chunk
+const ShiftProductionForm = lazy(() => import('../sleeperGeneral/sections/ShiftProductionForm'));
 
 const VendorEditRequest = () => {
     const { moduleId, requestId, workflowTransitionId } = useParams();
@@ -21,7 +22,32 @@ const VendorEditRequest = () => {
                     case '2': res = await apiService.getStressBenches(); res = res.find(p => p.id == requestId); setModuleName('Bench Mould Master'); break;
                     case '3': res = await apiService.getRawMaterialSources(); res = res.find(p => p.id == requestId); setModuleName('Raw Material Source'); break;
                     case '4': res = await apiService.getMixDesigns(); res = res.find(p => p.id == requestId); setModuleName('Mix Design'); break;
-                    case '5': res = await apiService.getHtsWireById(requestId); setModuleName('HTS Wire'); break;
+                    case '5': {
+                        res = await apiService.getHtsWireById(requestId);
+                        const record = res.responseData || res;
+                        const localDataStr = localStorage.getItem(`hts_relaxation_${requestId}`);
+                        if (localDataStr) {
+                            try {
+                                const localData = JSON.parse(localDataStr);
+                                const merged = {
+                                    ...record,
+                                    relaxationTest: record.relaxationTest || localData.relaxationTest || '',
+                                    relaxationTestTc: record.relaxationTestTc || localData.relaxationTestTc || '',
+                                    relaxationTestDate: record.relaxationTestDate || localData.relaxationTestDate || '',
+                                    relaxationTestValidity: record.relaxationTestValidity || localData.relaxationTestValidity || ''
+                                };
+                                if (res.responseData) {
+                                    res.responseData = merged;
+                                } else {
+                                    res = merged;
+                                }
+                            } catch (e) {
+                                console.error('Error parsing local relaxation data', e);
+                            }
+                        }
+                        setModuleName('HTS Wire');
+                        break;
+                    }
                     case '6': res = await apiService.getCementById(requestId); setModuleName('Cement Inventory'); break;
                     case '7': res = await apiService.getAdmixtureById(requestId); setModuleName('Admixture Receipt'); break;
                     case '8': res = await apiService.getAggregateById(requestId); setModuleName('Aggregate Receipt'); break;
@@ -79,9 +105,9 @@ const VendorEditRequest = () => {
             '10': { id: 'dowel', name: 'Dowel' }
         };
         return (
-            <div style={{ padding: '20px' }}>
-                <h2 style={{ marginBottom: '20px', color: '#1e293b' }}>Edit {moduleName} Request</h2>
-                <div style={{ background: 'white', borderRadius: '24px', padding: '24px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
+            <div style={{ padding: '16px' }}>
+                <h2 style={{ marginBottom: '14px', color: '#1e293b' }}>Edit {moduleName} Request</h2>
+                <div style={{ background: 'white', borderRadius: '12px', padding: '16px', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}>
                     <InventoryForm 
                         material={materials[moduleId]} 
                         initialData={formData} 
@@ -96,7 +122,8 @@ const VendorEditRequest = () => {
     // Use ShiftProductionForm for module 11
     if (moduleId === '11') {
         return (
-            <div style={{ padding: '20px' }}>
+            <div style={{ padding: '16px' }}>
+                <Suspense fallback={<div style={{ padding: '40px', textAlign: 'center', color: '#64748b' }}>Loading form…</div>}>
                 <ShiftProductionForm 
                     initialData={formData} 
                     onSave={async (data) => {
@@ -106,14 +133,15 @@ const VendorEditRequest = () => {
                     }}
                     onBack={() => navigate(-1)}
                 />
+                </Suspense>
             </div>
         );
     }
 
     // Generic fallback for modules 1-4 (Plant Profile, etc.)
     return (
-        <div style={{ padding: '40px', maxWidth: '1000px', margin: '0 auto' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+        <div style={{ padding: '20px', maxWidth: '1000px', margin: '0 auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <div>
                     <h1 style={{ margin: '0 0 8px 0', color: '#1e293b', fontSize: '28px', fontWeight: '800' }}>Edit {moduleName}</h1>
                     <p style={{ margin: 0, color: '#64748b' }}>Update the details below and resubmit for verification</p>
@@ -126,7 +154,7 @@ const VendorEditRequest = () => {
                 </button>
             </div>
 
-            <div style={{ background: 'white', padding: '32px', borderRadius: '24px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.05)' }}>
+            <div style={{ background: 'white', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgba(0,0,0,0.05)' }}>
                 <form onSubmit={async (e) => {
                     e.preventDefault();
                     setSubmitting(true);
@@ -146,7 +174,7 @@ const VendorEditRequest = () => {
                         setSubmitting(false);
                     }
                 }}>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '32px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '20px' }}>
                         {Object.entries(formData).map(([key, value]) => {
                             if (['id', 'vendorId', 'createdBy', 'updatedBy', 'workflowTransitionId', 'moduleId', 'requestId', 'updatedDate', 'createdAt', 'updatedAt', 'version', 'status'].includes(key)) return null;
                             if (typeof value === 'object') return null;

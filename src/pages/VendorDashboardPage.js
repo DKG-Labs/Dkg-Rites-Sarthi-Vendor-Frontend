@@ -1,59 +1,151 @@
 // src/pages/VendorDashboardPage.js
-import React, { useMemo, useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
 import Tabs from '../components/Tabs';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
-import { InstrumentForm, ApprovalForm, GaugeForm } from '../components/CalibrationForms';
-import { PaymentForm } from '../components/PaymentForm';
-import { RaiseInspectionCallForm } from '../components/RaiseInspectionCallForm';
+import { InstrumentForm } from '../components/CalibrationForms';
+import { getDetailedStatus, isProcessCallNo, PROCESS_INSPECTION_STARTED_STATUSES } from '../utils/statusMapper';
+import { findDuplicateActiveCall } from '../utils/ercCallDuplicateValidation';
+import InitialCalibrationRegistration from '../components/InitialCalibrationRegistration';
+import RaiseInspectionCallForm from '../components/RaiseInspectionCallForm';
 import { MasterUpdatingForm } from '../components/MasterUpdatingForm';
 import NewInventoryEntryForm from '../components/NewInventoryEntryForm';
 import AddSubPOForm from '../components/AddSubPOForm';
 import ViewInventoryEntryModal from '../components/ViewInventoryEntryModal';
+import Modal from '../components/Modal';
 import ViewMasterEntryModal from '../components/ViewMasterEntryModal';
 import DeleteConfirmationModal from '../components/DeleteConfirmationModal';
 import Notification from '../components/Notification';
+import SyncPOModal from '../components/common/SyncPOModal';
+import VendorFeedbackModule from './VendorFeedbackModule/VendorFeedbackModule';
 import {
-  // VENDOR_PO_LIST,
+  VENDOR_PO_LIST,
   VENDOR_REQUESTED_CALLS,
   VENDOR_COMPLETED_CALLS,
   VENDOR_CALIBRATION_ITEMS,
   VENDOR_APPROVAL_ITEMS,
   VENDOR_GAUGE_ITEMS,
-  VENDOR_PAYMENT_ITEMS,
   VENDOR_MASTER_ITEMS,
   VENDOR_RAISE_CALL_PO,
   // VENDOR_INVENTORY_ENTRIES,
   CALIBRATION_MASTER_DATA,
-  PAYMENT_MASTER_DATA,
   CALIBRATION_REQUIREMENTS,
   VENDOR_PRODUCT_TYPE,
   VENDOR_SUB_PO_LIST
 } from '../data/vendorMockData';
-import { formatDate } from '../utils/helpers';
+import { formatDate, getCallDateFromCallNo } from '../utils/helpers';
+import { getIeContact } from '../utils/userMasterContacts';
+import { generateCallLetterPDF } from '../utils/generateCallLetterPDF';
+import jsPDF from 'jspdf';
+import * as pdfjsLib from 'pdfjs-dist';
+import { getBaseUrl } from '../services/apiConfig';
 import useVendorWorkflow from '../hooks/useVendorWorkflow';
 import inspectionCallService from '../services/inspectionCallService';
 import poAssignedService from '../services/poAssignedService';
 import inventoryService from '../services/inventoryService';
+import httpClient from '../services/httpClient';
+import vendorCalibrationService from '../services/vendorCalibrationService';
+import { downloadMergedIcAndCorrectionSlip } from '../services/correctionSlipService';
 import '../styles/vendorDashboard.css';
 import { getStoredUser } from '../services/authService';
 import VisibilityIcon from '@mui/icons-material/Visibility';
 import EditIcon from '@mui/icons-material/Edit';
+import AnnexurePage from './AnnexurePage';
+import AnnexureLoader from '../components/annexures/AnnexureLoader';
+import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
+import MaterialDiversionPage from './MaterialDiversionPage';
+import diversionService from '../services/diversionService';
+
+// Set worker source for pdfjs-dist locally
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
+const viewSignedCertificate = async (icNumber) => {
+  try {
+    console.log('🔍 Fetching signed certificate from Azure for IC:', icNumber);
+    const encodedIcNumber = encodeURIComponent(icNumber);
+    // Uses the API_ENDPOINTS.CERTIFICATES logic but with getBaseUrl()
+    const baseUrl = getBaseUrl();
+    const token = localStorage.getItem('token');
+
+    // Fallback to dynamic URL structure
+    const url = `${baseUrl}/certificate-storage/view?icNumber=${encodedIcNumber}`;
+    const response = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': token ? `Bearer ${token}` : ''
+      }
+    });
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error('No signed certificate found for this IC.');
+      }
+      const errorText = await response.text();
+      throw new Error(errorText || `Failed to fetch certificate: ${response.status}`);
+    }
+
+    const data = await response.json();
+    return data;
+  } catch (error) {
+    console.error('❌ Error fetching signed certificate:', error);
+    throw error;
+  }
+};
+
+
+const ALLOWED_ACTION_STATUSES = ['VERIFY_PO_DETAILS', 'Created', 'CALL_REGISTERED', 'IE_SCHEDULED', 'Call Withheld', 'RETURNED', 'Returned by Call Desk'];
+
+const cleanSerialNo = (serial) => {
+  if (!serial) return '';
+  const parts = String(serial).split('/');
+  return parts[parts.length - 1].trim();
+};
+
+const isMatchingSerialNo = (serialA, serialB) => {
+  const cleanA = cleanSerialNo(serialA);
+  const cleanB = cleanSerialNo(serialB);
+  if (!cleanA || !cleanB) return false;
+  if (cleanA.toUpperCase() === 'N/A' || cleanB.toUpperCase() === 'N/A') return false;
+  if (cleanA.toUpperCase() === cleanB.toUpperCase()) return true;
+  const numA = parseInt(cleanA, 10);
+  const numB = parseInt(cleanB, 10);
+  if (!isNaN(numA) && !isNaN(numB)) {
+    return numA === numB;
+  }
+  return false;
+};
+
+const isMatchingPoNo = (poA, poB) => {
+  if (!poA || !poB) return false;
+  const cleanA = String(poA).split('/')[0].trim().toUpperCase();
+  const cleanB = String(poB).split('/')[0].trim().toUpperCase();
+  return cleanA === cleanB;
+};
 
 const VendorDashboardPage = ({ onBack }) => {
-  const [activeTab, setActiveTab] = useState('po-assigned');
+  const [activeTab, setActiveTab] = useState(() => {
+    return localStorage.getItem('vendorActiveTab') || 'po-assigned';
+  });
+  const [viewingPdfUrl, setViewingPdfUrl] = useState(null);
+  const [viewingPo, setViewingPo] = useState(null);
+
+  useEffect(() => {
+    setViewingPdfUrl(null);
+    setViewingPo(null);
+    localStorage.setItem('vendorActiveTab', activeTab);
+  }, [activeTab]);
 
   // Modal states for Calibration forms
   const [isInstrumentModalOpen, setIsInstrumentModalOpen] = useState(false);
-  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
-  const [isGaugeModalOpen, setIsGaugeModalOpen] = useState(false);
-
-  // Modal state for Payment form
-  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
 
   // Modal state for Raise Inspection Request form
   const [isInspectionModalOpen, setIsInspectionModalOpen] = useState(false);
   const [selectedPOItem, setSelectedPOItem] = useState(null);
+  // Modify mode state
+  const [isModifyMode, setIsModifyMode] = useState(false);
+  const [isViewOnlyMode, setIsViewOnlyMode] = useState(false);
+  const [modifyingCall, setModifyingCall] = useState(null);
 
   // Modal state for Add Sub PO form
   const [isAddSubPOModalOpen, setIsAddSubPOModalOpen] = useState(false);
@@ -65,10 +157,6 @@ const VendorDashboardPage = ({ onBack }) => {
   // Expanded PO rows state
   const [expandedPORows, setExpandedPORows] = useState({});
 
-  // State for approved RM ICs per PO
-  const [approvedRMICsByPO, setApprovedRMICsByPO] = useState({});
-  // eslint-disable-next-line no-unused-vars
-  const [loadingRMICs, setLoadingRMICs] = useState({});
 
   // Expanded Inspection Call rows state (for Requested Calls tab)
   // eslint-disable-next-line no-unused-vars
@@ -80,6 +168,7 @@ const VendorDashboardPage = ({ onBack }) => {
   const [selectedCall, setSelectedCall] = useState(null);
 
   // Expanded Completed Call rows state
+  // eslint-disable-next-line no-unused-vars
   const [expandedCompletedRows, setExpandedCompletedRows] = useState({});
 
   // Modals for Completed Calls - Inspection Summary and IC Correction
@@ -87,20 +176,46 @@ const VendorDashboardPage = ({ onBack }) => {
   const [isICCorrectionModalOpen, setIsICCorrectionModalOpen] = useState(false);
   const [selectedCompletedCall, setSelectedCompletedCall] = useState(null);
 
-  // Payment filter state
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
-  const [showOldApproved, setShowOldApproved] = useState(false);
-  const [selectedPaymentCall, setSelectedPaymentCall] = useState(null);
+  // Withdrawal states
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawRemarks, setWithdrawRemarks] = useState('');
+  const [selectedCallForWithdraw, setSelectedCallForWithdraw] = useState(null);
+  const [withdrawing, setWithdrawing] = useState(false);
+
+  // Actions popup modal states
+  const [isActionsModalOpen, setIsActionsModalOpen] = useState(false);
+  const [selectedCallForActions, setSelectedCallForActions] = useState(null);
+  const [selectedCallForAnnexure, setSelectedCallForAnnexure] = useState(null);
+
+  // Completed calls actions popup modal states
+  const [isCompletedActionsModalOpen, setIsCompletedActionsModalOpen] = useState(false);
+  const [selectedCompletedCallForActions, setSelectedCompletedCallForActions] = useState(null);
+
+  // States for Heat Details modal
+  const [isPoItemHeatDetailsModalOpen, setIsPoItemHeatDetailsModalOpen] = useState(false);
+  const [poItemHeatDetailsData, setPoItemHeatDetailsData] = useState([]);
+  const [selectedPoSrNoForHeatDetails, setSelectedPoSrNoForHeatDetails] = useState('');
+  const [isHeatDetailsModalOpen, setIsHeatDetailsModalOpen] = useState(false);
+  const [heatDetailsData, setHeatDetailsData] = useState([]);
+  const [isFetchingHeatDetails, setIsFetchingHeatDetails] = useState(false);
+  const [hoveredDisabledPoItemId, setHoveredDisabledPoItemId] = useState(null);
+  const [isPlantBlocked, setIsPlantBlocked] = useState(false);
+
+  const [isCalibrationLoading, setIsCalibrationLoading] = useState(true);
 
   // Data state (for future API integration - currently using mock data)
   const [instrumentItems, setInstrumentItems] = useState(VENDOR_CALIBRATION_ITEMS);
   const [approvalItems, setApprovalItems] = useState(VENDOR_APPROVAL_ITEMS);
   const [gaugeItems, setGaugeItems] = useState(VENDOR_GAUGE_ITEMS);
-  const [paymentItems, setPaymentItems] = useState(VENDOR_PAYMENT_ITEMS);
   const [subPOList, setSubPOList] = useState(VENDOR_SUB_PO_LIST);
   // const [inventoryEntries, setInventoryEntries] = useState(VENDOR_INVENTORY_ENTRIES);
   const [inventoryEntries, setInventoryEntries] = useState([]);
   const [availableHeatNumbers] = useState([]); // Used in RaiseInspectionCallForm props
+  const [vendorPlants, setVendorPlants] = useState([]);
+
+  const allCalibrationItems = useMemo(() => {
+    return [...instrumentItems, ...approvalItems, ...gaugeItems];
+  }, [instrumentItems, approvalItems, gaugeItems]);
 
   // Master Entries state
   const [masterItems, setMasterItems] = useState(VENDOR_MASTER_ITEMS);
@@ -116,15 +231,42 @@ const VendorDashboardPage = ({ onBack }) => {
   const [selectedInventoryEntry, setSelectedInventoryEntry] = useState(null);
   const [editingInventoryEntry, setEditingInventoryEntry] = useState(null);
   const [isDeletingEntry, setIsDeletingEntry] = useState(false);
+  const [isInventoryModalOpen, setIsInventoryModalOpen] = useState(false);
 
   // Notification state
   const [notification, setNotification] = useState({ message: '', type: 'error' });
+
+  const showNotification = useCallback((message, type = 'error') => {
+    setNotification({ message, type });
+  }, []);
 
 
   // PO Assigned data state - using real API
   const [poAssignedList, setPoAssignedList] = useState([]);
   const [loadingPOData, setLoadingPOData] = useState(false);
   const [poDataError, setPoDataError] = useState(null);
+  const [isSyncPOModalOpen, setIsSyncPOModalOpen] = useState(false);
+
+  // Helper to find matching PO using a robust normalized comparison
+  const findMatchingPO = useCallback((poNo) => {
+    if (!poNo) return null;
+    const cleanTarget = String(poNo).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+    return poAssignedList.find(po => {
+      const pPo = po.po_no || po.poNo || '';
+      if (!pPo) return false;
+      const cleanP = String(pPo).replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+      return cleanTarget === cleanP || cleanTarget.includes(cleanP) || cleanP.includes(cleanTarget);
+    });
+  }, [poAssignedList]);
+
+  // Helper state to generate annexures in the background for bulk download or standalone fallback
+  const [autoGenerateAnnexuresCall, setAutoGenerateAnnexuresCall] = useState(null);
+  const [autoGenerateAnnexuresOnly, setAutoGenerateAnnexuresOnly] = useState(false);
+  const [pdfGenerating, setPdfGenerating] = useState(false);
+  const [pdfGeneratingText, setPdfGeneratingText] = useState({
+    title: 'Generating PDF',
+    subtitle: 'Preparing high-quality certificate export...'
+  });
 
   // Requested Calls data state - using real API
   const [requestedCalls, setRequestedCalls] = useState([]);
@@ -135,6 +277,20 @@ const VendorDashboardPage = ({ onBack }) => {
   const [completedCalls, setCompletedCalls] = useState([]);
   const [loadingCompletedCalls, setLoadingCompletedCalls] = useState(false);
   const [completedCallsError, setCompletedCallsError] = useState(null);
+
+  const renderTableSkeleton = (colCount) => {
+    return Array.from({ length: 5 }).map((_, rIdx) => (
+      <tr key={`skeleton-row-${rIdx}`} className="skeleton-row">
+        {Array.from({ length: colCount }).map((_, cIdx) => (
+          <td key={`skeleton-col-${cIdx}`} style={{ padding: '16px' }}>
+            <span className="skeleton-shimmer-line" style={{
+              width: cIdx % 3 === 0 ? '60%' : (cIdx % 3 === 1 ? '85%' : '70%')
+            }}></span>
+          </td>
+        ))}
+      </tr>
+    ));
+  };
 
   // Pagination and sorting state for PO Assigned table
   const [poAssignedCurrentPage, setPoAssignedCurrentPage] = useState(1);
@@ -156,7 +312,17 @@ const VendorDashboardPage = ({ onBack }) => {
   const [requestedCallsSortColumn, setRequestedCallsSortColumn] = useState(null);
   const [requestedCallsSortDirection, setRequestedCallsSortDirection] = useState('asc');
 
-  const user = getStoredUser();
+  // Search state for Completed Calls table
+  const [completedCallsSearchTerm, setCompletedCallsSearchTerm] = useState('');
+
+  // Pagination and sorting state for Completed Calls table
+  const [completedCallsPageSize, setCompletedCallsPageSize] = useState(10);
+  const [completedCallsCurrentPage, setCompletedCallsCurrentPage] = useState(1);
+  const [completedCallsSortColumn, setCompletedCallsSortColumn] = useState(null);
+  const [completedCallsSortDirection, setCompletedCallsSortDirection] = useState('asc');
+
+  const user = useMemo(() => getStoredUser(), []);
+  const isFetchingRef = useRef(false);
 
   // ============ VENDOR WORKFLOW API INTEGRATION ============
   // Initialize the workflow hook for API calls
@@ -186,6 +352,23 @@ const VendorDashboardPage = ({ onBack }) => {
     email: 'vendor@example.com'
   }), [user.userName]);
 
+  // Complete-diversion source SR nos — hides those ICs from raise-call dropdowns
+  const [completeDiversionSrNos, setCompleteDiversionSrNos] = useState(new Set());
+
+  useEffect(() => {
+    const fetchCompleteDiversionSrNos = async () => {
+      if (!user.userName) return;
+      try {
+        const res = await diversionService.getCompleteDiversionSourceSrNos(user.userName);
+        const srNos = res?.responseData || res?.data || [];
+        setCompleteDiversionSrNos(new Set(Array.isArray(srNos) ? srNos : []));
+      } catch {
+        // non-fatal — keep empty set
+      }
+    };
+    fetchCompleteDiversionSrNos();
+  }, [user.userName]);
+
   // ============ FETCH PO ASSIGNED DATA ============
   const fetchPOAssignedData = useCallback(async () => {
     setLoadingPOData(true);
@@ -206,7 +389,9 @@ const VendorDashboardPage = ({ onBack }) => {
           zone_name: item.rlyShortName || item.rly_short_name || item.rlyCd || 'N/A',
           quantity: item.qty || 0,
           unit: item.unit || '',
-          status: 'Fresh PO', // Backend doesn't return status, using default
+          case_no: item.caseNo || 'N/A',
+          status: 'Fresh PO',
+          pdfPath: item.pdfPath || '',
           amendment_no: '',
           amendment_date: '',
           items: (item.poItem || []).map((poItem, itemIndex) => ({
@@ -218,6 +403,7 @@ const VendorDashboardPage = ({ onBack }) => {
             po_serial_no: poItem.poSerialNo || '',
             consignee: poItem.conigness || '',
             delivery_period: poItem.deliveryPeriod || '',
+            extended_delivery_period: poItem.extendedDeliveryPeriod || '',
             item_code: '',
             unit_price: 0,
             total_price: 0
@@ -228,13 +414,13 @@ const VendorDashboardPage = ({ onBack }) => {
       } else {
         setPoDataError('Failed to fetch PO data');
         // Fallback to mock data
-        setPoAssignedList([]);
+        setPoAssignedList(VENDOR_PO_LIST);
       }
     } catch (error) {
       console.error('Error fetching PO assigned data:', error);
       setPoDataError(error.message || 'Error fetching PO data');
       // Fallback to mock data
-      setPoAssignedList([]);
+      setPoAssignedList(VENDOR_PO_LIST);
     } finally {
       setLoadingPOData(false);
     }
@@ -243,6 +429,21 @@ const VendorDashboardPage = ({ onBack }) => {
   useEffect(() => {
     fetchPOAssignedData();
   }, [fetchPOAssignedData]);
+
+  useEffect(() => {
+    const checkPaymentBlock = async () => {
+      try {
+        const plantId = sessionStorage.getItem('plantId') || '';
+        const vendorCode = user.userName || '';
+        if (!vendorCode) return;
+        const res = await inspectionCallService.checkPlantPaymentBlock(plantId, vendorCode);
+        setIsPlantBlocked(Boolean(res?.blocked));
+      } catch (err) {
+        console.error('Error checking plant payment block:', err);
+      }
+    };
+    checkPaymentBlock();
+  }, [user.userName]);
 
   // ============ FETCH INVENTORY ENTRIES DATA ============
   const fetchInventoryEntries = useCallback(async () => {
@@ -270,9 +471,15 @@ const VendorDashboardPage = ({ onBack }) => {
           rateOfGst: entry.rateOfGst,
           tcQuantity: entry.tcQuantity,
           offeredQuantity: entry.offeredQuantity || 0,
-          // FIX: Use nullish coalescing (??) instead of || to handle 0 correctly
-          // When qtyLeftForInspection is 0 (exhausted), it should display 0, not fall back to tcQuantity
-          qtyLeftForInspection: entry.qtyLeftForInspection !== null && entry.qtyLeftForInspection !== undefined ? entry.qtyLeftForInspection : entry.tcQuantity,
+          // FIX: Handle case where backend incorrectly sends 0 for fresh entries
+          qtyLeftForInspection: (() => {
+            let qty = entry.qtyLeftForInspection !== null && entry.qtyLeftForInspection !== undefined ? entry.qtyLeftForInspection : entry.tcQuantity;
+            const offered = entry.offeredQuantity || 0;
+            if (qty === 0 && offered === 0 && entry.tcQuantity > 0) {
+              return entry.tcQuantity;
+            }
+            return qty;
+          })(),
           unitOfMeasurement: entry.unitOfMeasurement,
           baseValuePO: entry.baseValuePo,
           totalPO: entry.totalPo,
@@ -302,8 +509,104 @@ const VendorDashboardPage = ({ onBack }) => {
     fetchInventoryEntries();
   }, [fetchInventoryEntries]);
 
+  // ============ FETCH CALIBRATION RECORDS AND PLANTS ============
+  const fetchCalibrationRecords = useCallback(async () => {
+    setIsCalibrationLoading(true);
+    try {
+      const response = await vendorCalibrationService.getCalibrationsByVendor(user.userName);
+      if (response.success && response.data) {
+        const allHeaders = response.data;
+        const instruments = [];
+        const approvals = [];
+        const gauges = [];
+
+        allHeaders.forEach(header => {
+          const parentInfo = {
+            headerId: header.id,
+            category: header.category,
+            certificateFilePath: header.certificateFilePath,
+            parentHeader: header
+          };
+
+          (header.details || []).forEach(detail => {
+            const mapped = {
+              ...detail,
+              ...parentInfo,
+              // Compatibility mappings:
+              instrument_name: detail.instrumentName,
+              capacity_range: detail.capacity,
+              serial_number: detail.serialNumber,
+              calibration_certificate_no: detail.calibrationCertificateNo,
+              calibration_date: detail.calibrationDate,
+              calibration_due_date: detail.calibrationDueDate,
+              certifying_lab_name: detail.certifyingLabName,
+              accreditation_agency: detail.accreditationAgency,
+              make_model: detail.makeModel,
+              master_equip_no_cert_validity: detail.masterEquipNoCertValidity,
+              master_equip_nabl_details: detail.masterEquipNablDetails,
+              notification_days: detail.notificationDays,
+              calibration_status: detail.calibrationStatus,
+
+              // For Document approvals:
+              approval_document_name: detail.instrumentName,
+              document_number: detail.serialNumber,
+              approving_authority: detail.certifyingLabName,
+              date_of_issue: detail.calibrationDate,
+              valid_till: detail.calibrationDueDate,
+              status: detail.calibrationStatus,
+
+              // For Gauges:
+              gauge_description: detail.instrumentName,
+              product_name: detail.capacity,
+              gauge_sr_no: detail.serialNumber
+            };
+
+            if (header.category === 'Instrument') {
+              instruments.push(mapped);
+            } else if (header.category === 'Document') {
+              approvals.push(mapped);
+            } else if (header.category === 'Gauge') {
+              gauges.push(mapped);
+            }
+          });
+        });
+
+        setInstrumentItems(instruments);
+        setApprovalItems(approvals);
+        setGaugeItems(gauges);
+      }
+    } catch (error) {
+      console.error('Error fetching calibration records:', error);
+    } finally {
+      setIsCalibrationLoading(false);
+    }
+  }, [user.userName]);
+
+  const fetchVendorPlants = useCallback(async () => {
+    // ERC vendors (role === 'Vendor') do not have plant assignments — skip this API
+    const activeRole = localStorage.getItem('activeRole');
+    if (!activeRole || activeRole === 'Vendor') return;
+
+    try {
+      const response = await httpClient.get(`/vendor-plant/vendor/${user.userName}/plants`);
+      if (response.success && response.data) {
+        setVendorPlants(response.data.plants || []);
+      }
+    } catch (error) {
+      console.error('Error fetching vendor plants:', error);
+    }
+  }, [user.userName]);
+
+  useEffect(() => {
+    fetchCalibrationRecords();
+    fetchVendorPlants();
+  }, [fetchCalibrationRecords, fetchVendorPlants]);
+
   // ============ FETCH REQUESTED CALLS DATA ============
   const fetchRequestedCalls = useCallback(async () => {
+    if (isFetchingRef.current) return;
+
+    isFetchingRef.current = true;
     setLoadingRequestedCalls(true);
     setLoadingCompletedCalls(true);
     setRequestedCallsError(null);
@@ -320,10 +623,11 @@ const VendorDashboardPage = ({ onBack }) => {
           po_no: call.poNo || '',
           item_name: call.itemName || 'N/A',
           stage: call.typeOfCall || '',
-          call_date: call.desiredInspectionDate || '',
+          call_date: getCallDateFromCallNo(call.icNumber || call.call_no, call.createdAt || call.desiredInspectionDate || ''),
           quantity_offered: call.quantityOffered || 0,
           location: call.placeOfInspection || '',
           status: call.workflowStatus || call.jobStatus || 'Pending',
+          desiredInspectionDate: call.desiredInspectionDate || call.desired_inspection_date || '',
           // Additional fields for expanded view
           rlyShortName: call.rlyShortName || call.rly_short_name || call.rlyCd || 'N/A',
           ercType: call.ercType || 'N/A',
@@ -331,9 +635,13 @@ const VendorDashboardPage = ({ onBack }) => {
           lotNoProcess: call.lotNoProcess,
           lotNoFinal: call.lotNoFinal,
           ieName: call.ieName || 'Not Assigned',
+          ieContactNo: call.ieContactNo || call.ieMobile || call.mobileNo || '',
           uom: call.uom || '',
           scheduledDate: call.scheduledDate,
           unitName: call.unitName || call.placeOfInspection || 'N/A',
+          companyName: call.companyName || '',
+          placeOfInspection: call.placeOfInspection || '',
+          vendorId: call.vendorId || user?.userName || '',
           poSerialNo: call.poSerialNo || 'N/A',
           inspection_details: {
             inspector_name: call.ieName || 'N/A',
@@ -349,9 +657,12 @@ const VendorDashboardPage = ({ onBack }) => {
           jobStatus: call.jobStatus,
           // Fields for completed calls view
           completion_date: call.updatedAt || call.desiredInspectionDate || '',
-          quantity_accepted: (call.workflowStatus === 'WITHDRAW' ? 0 : call.quantityOffered) || 0,
+          quantity_accepted: call.workflowStatus === 'WITHDRAW' ? 0 : (call.acceptedQty ?? call.quantityOffered ?? 0),
           quantity_rejected: 0,
           ic_number: call.icNumber || '',
+          certificateNo: call.certificateNo || call.certificate_no || call.icNo || '',
+          certificateDate: call.certificateDate || call.certificate_date || call.icDate || '',
+          workflowTransitionId: call.workflowTransitionId,
           inspection_summary: {
             inspector_name: call.ieName || 'N/A',
             inspection_date: call.updatedAt || '',
@@ -363,17 +674,65 @@ const VendorDashboardPage = ({ onBack }) => {
           documents: []
         }));
 
-        // Dynamically categorize calls based on workflowStatus
-        // workflowStatus === 'WITHDRAW' or 'INSPECTION_COMPLETE_CONFIRM' -> Completed
-        const active = transformedCalls.filter(call =>
-          call.workflowStatus !== 'WITHDRAW' &&
-          call.workflowStatus !== 'INSPECTION_COMPLETE_CONFIRM'
-        );
+        const isSendCallToIbsStatus = (status) => {
+          if (!status) return false;
+          const s = String(status).trim().toUpperCase();
+          return (
+            s === 'SEND_CALL_TO_IBS' ||
+            s === 'SENT_TO_IBS' ||
+            s === 'SEND_TO_IBS' ||
+            s === 'SEND CALL TO IBS' ||
+            s === 'SENT CALL TO IBS' ||
+            s === 'CLOSED' ||
+            s.replace(/_/g, ' ') === 'SEND CALL TO IBS'
+          );
+        };
 
-        const completed = transformedCalls.filter(call =>
-          call.workflowStatus === 'WITHDRAW' ||
-          call.workflowStatus === 'INSPECTION_COMPLETE_CONFIRM'
-        );
+        const isCallHiddenDocs = (call) => {
+          const wf = String(call.workflowStatus || '').trim().toUpperCase();
+          const st = String(call.status || '').trim().toUpperCase();
+          const jb = String(call.jobStatus || '').trim().toUpperCase();
+
+          return (
+            wf.includes('WITHDRAW') || st.includes('WITHDRAW') || jb.includes('WITHDRAW') ||
+            wf.includes('CANCEL') || st.includes('CANCEL') || jb.includes('CANCEL') ||
+            wf.includes('REJECT') || st.includes('REJECT') || jb.includes('REJECT')
+          );
+        };
+
+        const isCallSendToIbs = (call) => {
+          if (isCallHiddenDocs(call)) {
+            return false;
+          }
+          if (call.isClosed) {
+            return true;
+          }
+          const wf = String(call.workflowStatus || '').trim().toUpperCase();
+          const st = String(call.status || '').trim().toUpperCase();
+          const jb = String(call.jobStatus || '').trim().toUpperCase();
+
+          return (
+            isSendCallToIbsStatus(wf) ||
+            isSendCallToIbsStatus(st) ||
+            isSendCallToIbsStatus(jb) ||
+            wf.includes('IBS') ||
+            st.includes('IBS') ||
+            jb.includes('IBS') ||
+            wf.includes('CLOSED') ||
+            st.includes('CLOSED') ||
+            jb.includes('CLOSED')
+          );
+        };
+
+        const isCallCompleted = (call) => {
+          // Rule: In vendor completed calls, display ONLY calls whose status is:
+          // withdraw, cancel, rejected, send call to ibs.
+          // (IC & Annexure actions are shown ONLY for send call to ibs, hidden for withdraw/cancel/reject and all other statuses.)
+          return isCallHiddenDocs(call) || isCallSendToIbs(call);
+        };
+
+        const active = transformedCalls.filter(call => !isCallCompleted(call));
+        const completed = transformedCalls.filter(call => isCallCompleted(call));
 
         setRequestedCalls(active);
         setCompletedCalls(completed);
@@ -398,50 +757,13 @@ const VendorDashboardPage = ({ onBack }) => {
     } finally {
       setLoadingRequestedCalls(false);
       setLoadingCompletedCalls(false);
+      isFetchingRef.current = false;
     }
   }, [user.userName]);
 
   useEffect(() => {
     fetchRequestedCalls();
   }, [fetchRequestedCalls]);
-
-  // Filtered payment items based on status and date
-  const filteredPaymentItems = useMemo(() => {
-    // Start with existing payment items
-    let items = [...paymentItems];
-
-    // Add cancelled calls from requestedCalls that need payment
-    const cancelledCallsForPayment = requestedCalls.filter(
-      c => c.status === 'Call cancelled & payment Pending'
-    ).map(c => ({
-      id: `cancelled-${c.id}`,
-      call_no: c.call_no,
-      po_no: c.po_no,
-      inspection_type: c.stage,
-      payment_status: 'Payment Pending',
-      total_payable_amount: 0,
-      call_date: c.call_date
-    }));
-
-    items = [...items, ...cancelledCallsForPayment];
-
-    const today = new Date();
-    const thirtyDaysAgo = new Date(today);
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
-    return items.filter(item => {
-      // Status filter
-      if (paymentStatusFilter !== 'all' && item.payment_status !== paymentStatusFilter) {
-        return false;
-      }
-      // Hide approved items older than 30 days unless showOldApproved is true
-      if (item.payment_status === 'Approved by RITES Finance' && !showOldApproved) {
-        const approvedDate = item.approved_date ? new Date(item.approved_date) : new Date(item.call_date);
-        if (approvedDate < thirtyDaysAgo) return false;
-      }
-      return true;
-    });
-  }, [paymentItems, requestedCalls, paymentStatusFilter, showOldApproved]);
 
   // ============ COMPLIANCE STATUS CALCULATION ============
   // Get requirements for current vendor's product type
@@ -471,9 +793,40 @@ const VendorDashboardPage = ({ onBack }) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
+    const normalizeName = (name) => {
+      if (!name) return '';
+      return String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+    };
+
+    const isCategoryMatch = (itemName, category) => {
+      const normName = normalizeName(itemName);
+      const normCat = normalizeName(category);
+
+      if (normCat === 'digitalvernier') {
+        return normName.includes('digital') && normName.includes('vernier');
+      }
+      if (normCat === 'vernier') {
+        return normName.includes('vernier') && !normName.includes('digital');
+      }
+      if (normCat === 'rockwellhardnesstester') {
+        return normName.includes('rockwell') || normName.includes('hardness');
+      }
+      if (normCat === 'rdsoapproval') {
+        return normName.includes('rdso');
+      }
+      if (normCat === 'qap') {
+        return normName.includes('qap');
+      }
+      if (normCat === 'dimensiongauge') {
+        return normName.includes('dimension') && normName.includes('gauge');
+      }
+
+      return normName.includes(normCat) || normCat.includes(normName);
+    };
+
     // Calculate instrument compliance per category
     const instrumentCompliance = productRequirements.instruments.map(req => {
-      const matchingItems = instrumentItems.filter(i => i.instrument_name === req.category);
+      const matchingItems = instrumentItems.filter(i => isCategoryMatch(i.instrument_name, req.category));
       const validItems = matchingItems.filter(i => {
         const dueDate = new Date(i.calibration_due_date);
         return dueDate >= today;
@@ -507,7 +860,7 @@ const VendorDashboardPage = ({ onBack }) => {
 
     // Calculate approval compliance per category
     const approvalCompliance = productRequirements.approvals.map(req => {
-      const matchingItems = approvalItems.filter(a => a.approval_document_name === req.category);
+      const matchingItems = approvalItems.filter(a => isCategoryMatch(a.approval_document_name, req.category));
       const validItems = matchingItems.filter(a => {
         const validTill = new Date(a.valid_till);
         return validTill >= today;
@@ -541,7 +894,7 @@ const VendorDashboardPage = ({ onBack }) => {
 
     // Calculate gauge compliance per category
     const gaugeCompliance = productRequirements.gauges.map(req => {
-      const matchingItems = gaugeItems.filter(g => g.gauge_description === req.category);
+      const matchingItems = gaugeItems.filter(g => isCategoryMatch(g.gauge_description, req.category));
       const validItems = matchingItems.filter(g => {
         const dueDate = new Date(g.calibration_due_date);
         return dueDate >= today;
@@ -591,8 +944,34 @@ const VendorDashboardPage = ({ onBack }) => {
     const mandatoryCategories = allCategories.filter(c => c.mandatory);
     const nonCompliantMandatory = mandatoryCategories.filter(c => c.status === 'Non-Compliant');
     const partiallyCompliantMandatory = mandatoryCategories.filter(c => c.status === 'Partially Compliant');
-    const totalExpired = allCategories.reduce((sum, c) => sum + c.expiredCount, 0);
-    const totalExpiring = allCategories.reduce((sum, c) => sum + c.expiringCount, 0);
+
+    // Calculate total expired/expiring items directly from arrays to avoid name mapping gaps
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const actualExpired = [
+      ...instrumentItems.filter(i => i.calibration_due_date && new Date(i.calibration_due_date) < today),
+      ...approvalItems.filter(a => a.valid_till && new Date(a.valid_till) < today),
+      ...gaugeItems.filter(g => g.calibration_due_date && new Date(g.calibration_due_date) < today)
+    ].length;
+
+    const actualExpiring = [
+      ...instrumentItems.filter(i => {
+        const days = getDaysUntilExpiry(i.calibration_due_date);
+        return days >= 0 && days <= (i.notification_days || i.notificationDays || 30);
+      }),
+      ...approvalItems.filter(a => {
+        const days = getDaysUntilExpiry(a.valid_till);
+        return days >= 0 && days <= (a.notification_days || a.notificationDays || 30);
+      }),
+      ...gaugeItems.filter(g => {
+        const days = getDaysUntilExpiry(g.calibration_due_date);
+        return days >= 0 && days <= (g.notification_days || g.notificationDays || 30);
+      })
+    ].length;
+
+    const totalExpired = actualExpired;
+    const totalExpiring = actualExpiring;
 
     // Check inspection call eligibility
     const canRaiseInspectionCall = nonCompliantMandatory.length === 0 && totalExpired === 0;
@@ -624,13 +1003,25 @@ const VendorDashboardPage = ({ onBack }) => {
       totalExpired,
       totalExpiring
     };
-  }, [complianceStatus]);
+  }, [complianceStatus, instrumentItems, approvalItems, gaugeItems]);
 
   // Edit state (null means add new, object means edit existing)
   const [editingInstrument, setEditingInstrument] = useState(null);
-  const [editingApproval, setEditingApproval] = useState(null);
-  const [editingGauge, setEditingGauge] = useState(null);
-  const [editingPayment, setEditingPayment] = useState(null);
+
+  // States for Upcoming Expiry Reminders details popup
+  const [selectedExpiryItem, setSelectedExpiryItem] = useState(null);
+  const [isExpiryDetailModalOpen, setIsExpiryDetailModalOpen] = useState(false);
+
+  // Handlers for Upcoming Expiry Reminders details popup
+  const handleOpenExpiryDetailModal = (item) => {
+    setSelectedExpiryItem(item);
+    setIsExpiryDetailModalOpen(true);
+  };
+
+  const handleCloseExpiryDetailModal = () => {
+    setSelectedExpiryItem(null);
+    setIsExpiryDetailModalOpen(false);
+  };
 
   // Loading state for future API calls
   const [isLoading, setIsLoading] = useState(false);
@@ -646,122 +1037,72 @@ const VendorDashboardPage = ({ onBack }) => {
     setEditingInstrument(null);
   };
 
-  const handleSubmitInstrument = async (data) => {
+
+
+  const handleSubmitCalibration = async (data) => {
     setIsLoading(true);
     try {
-      // TODO: Replace with API call
-      // await api.createInstrument(data) or await api.updateInstrument(data.id, data)
+      if (editingInstrument && editingInstrument.id) {
+        // Find the specific updated instrument
+        const updatedDetail = data.details.find(d => d.id === editingInstrument.id) || data.details[0];
 
-      if (editingInstrument) {
-        // Update existing
-        setInstrumentItems(prev =>
-          prev.map(item => item.id === editingInstrument.id ? { ...data, id: item.id } : item)
-        );
-      } else {
-        // Add new
-        const newId = Math.max(...instrumentItems.map(i => i.id), 0) + 1;
-        setInstrumentItems(prev => [...prev, { ...data, id: newId }]);
+        if (updatedDetail) {
+          const response = await vendorCalibrationService.updateCalibrationDetail(editingInstrument.id, updatedDetail);
+          if (response.success) {
+            showNotification('Calibration instrument updated successfully', 'success');
+            await fetchCalibrationRecords();
+            handleCloseInstrumentModal();
+          } else {
+            showNotification(response.error || 'Failed to update calibration instrument', 'error');
+          }
+          return;
+        }
       }
-      handleCloseInstrumentModal();
+
+      const payload = {
+        id: data.id || null,
+        vendorCode: user.userName,
+        category: data.category,
+        certificateFileBase64: data.certificateFileBase64 || '',
+        certificateFilePath: data.certificateFilePath || '',
+        details: data.details
+      };
+
+      const response = await vendorCalibrationService.createOrUpdateCalibration(payload);
+      if (response.success) {
+        showNotification('Calibration records saved successfully', 'success');
+        await fetchCalibrationRecords();
+        handleCloseInstrumentModal();
+      } else {
+        showNotification(response.error || 'Failed to save calibration records', 'error');
+      }
     } catch (error) {
-      console.error('Error saving instrument:', error);
-      // TODO: Show error notification
+      console.error('Error saving calibration records:', error);
+      showNotification(error.message || 'Error saving calibration records', 'error');
     } finally {
       setIsLoading(false);
     }
   };
 
-  // ============ APPROVAL HANDLERS ============
-  const handleOpenApprovalModal = (approval = null) => {
-    setEditingApproval(approval);
-    setIsApprovalModalOpen(true);
-  };
+  const handleSubmitInstrument = handleSubmitCalibration;
 
-  const handleCloseApprovalModal = () => {
-    setIsApprovalModalOpen(false);
-    setEditingApproval(null);
-  };
-
-  const handleSubmitApproval = async (data) => {
-    setIsLoading(true);
-    try {
-      // TODO: Replace with API call
-      if (editingApproval) {
-        setApprovalItems(prev =>
-          prev.map(item => item.id === editingApproval.id ? { ...data, id: item.id } : item)
-        );
-      } else {
-        const newId = Math.max(...approvalItems.map(i => i.id), 0) + 1;
-        setApprovalItems(prev => [...prev, { ...data, id: newId }]);
+  const handleDeleteCalibrationGroup = async (headerId) => {
+    if (window.confirm("Are you sure you want to delete this calibration/approval registry group? All detail items under it will also be deleted.")) {
+      setIsLoading(true);
+      try {
+        const response = await vendorCalibrationService.deleteCalibrationGroup(headerId);
+        if (response.success) {
+          showNotification('Calibration record deleted successfully', 'success');
+          await fetchCalibrationRecords();
+        } else {
+          showNotification(response.error || 'Failed to delete calibration record', 'error');
+        }
+      } catch (error) {
+        console.error('Error deleting calibration record:', error);
+        showNotification(error.message || 'Error deleting calibration record', 'error');
+      } finally {
+        setIsLoading(false);
       }
-      handleCloseApprovalModal();
-    } catch (error) {
-      console.error('Error saving approval:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // ============ GAUGE HANDLERS ============
-  const handleOpenGaugeModal = (gauge = null) => {
-    setEditingGauge(gauge);
-    setIsGaugeModalOpen(true);
-  };
-
-  const handleCloseGaugeModal = () => {
-    setIsGaugeModalOpen(false);
-    setEditingGauge(null);
-  };
-
-  const handleSubmitGauge = async (data) => {
-    setIsLoading(true);
-    try {
-      // TODO: Replace with API call
-      if (editingGauge) {
-        setGaugeItems(prev =>
-          prev.map(item => item.id === editingGauge.id ? { ...data, id: item.id } : item)
-        );
-      } else {
-        const newId = Math.max(...gaugeItems.map(i => i.id), 0) + 1;
-        setGaugeItems(prev => [...prev, { ...data, id: newId }]);
-      }
-      handleCloseGaugeModal();
-    } catch (error) {
-      console.error('Error saving gauge:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  // ============ PAYMENT HANDLERS ============
-  const handleOpenPaymentModal = (payment = null) => {
-    setEditingPayment(payment);
-    setIsPaymentModalOpen(true);
-  };
-
-  const handleClosePaymentModal = () => {
-    setIsPaymentModalOpen(false);
-    setEditingPayment(null);
-  };
-
-  const handleSubmitPayment = async (data) => {
-    setIsLoading(true);
-    try {
-      // TODO: Replace with API call
-      // For file upload, would need to use FormData and multipart/form-data
-      if (editingPayment) {
-        setPaymentItems(prev =>
-          prev.map(item => item.id === editingPayment.id ? { ...data, id: item.id } : item)
-        );
-      } else {
-        const newId = Math.max(...paymentItems.map(i => i.id), 0) + 1;
-        setPaymentItems(prev => [...prev, { ...data, id: newId, payment_status: 'Pending' }]);
-      }
-      handleClosePaymentModal();
-    } catch (error) {
-      console.error('Error saving payment:', error);
-    } finally {
-      setIsLoading(false);
     }
   };
 
@@ -774,64 +1115,45 @@ const VendorDashboardPage = ({ onBack }) => {
       [poId]: isExpanding
     }));
 
-    // Fetch approved RM ICs when expanding a PO
-    if (isExpanding) {
-      const po = poAssignedList.find(p => p.id === poId);
-      if (po && !approvedRMICsByPO[po.po_no]) {
-        setLoadingRMICs(prev => ({ ...prev, [po.po_no]: true }));
-        try {
-          const response = await inspectionCallService.getApprovedRMICsWithHeatDetails(po.po_no);
-          if (response.success) {
-            const data = Array.isArray(response.data) ? response.data : [];
-            setApprovedRMICsByPO(prev => ({
-              ...prev,
-              [po.po_no]: data
-            }));
-          } else {
-            setApprovedRMICsByPO(prev => ({
-              ...prev,
-              [po.po_no]: []
-            }));
-          }
-        } catch (error) {
-          console.error('Error fetching approved RM ICs:', error);
-          setApprovedRMICsByPO(prev => ({
-            ...prev,
-            [po.po_no]: []
-          }));
-        } finally {
-          setLoadingRMICs(prev => ({ ...prev, [po.po_no]: false }));
-        }
-      }
-    }
   };
 
   // ============ RAISE INSPECTION REQUEST HANDLERS ============
   const handleOpenInspectionModal = (po, item, subPO = null) => {
-    // Calculate already inspected quantities from requestedCalls for this PO Serial
+    // Calculate already inspected quantities from requestedCalls for this specific PO and PO Serial strictly
+    const targetPoNo = po?.po_no || item?.po_no || '';
     const poSerialNo = item.po_serial_no || item.poSerialNo;
 
-    // Filter for completed calls matching the PO serial
-    const completedCalls = requestedCalls.filter(call => {
-      const matchPo = call.poSerialNo === poSerialNo || call.po_serial_no === poSerialNo;
+    // Filter for completed calls matching this PO and PO serial strictly (different PO serials never mix)
+    const poCompletedCalls = [...requestedCalls, ...completedCalls].filter(call => {
+      const callPoNo = call.poNo || call.po_no || '';
+      const callSrNo = call.poSerialNo || call.po_serial_no || '';
+      if (!isMatchingPoNo(callPoNo, targetPoNo) || !isMatchingSerialNo(callSrNo, poSerialNo)) {
+        return false;
+      }
       // Consider calls that have completed their workflow successfully
       const isCompleted = [call.status, call.workflowStatus, call.jobStatus].some(s =>
-        s && (s.toUpperCase().includes('APPROVE') || s.toUpperCase().includes('COMPLET') || s.toUpperCase().includes('CERTIFICATE'))
+        s && (
+          s.toUpperCase().includes('APPROVE') ||
+          s.toUpperCase().includes('COMPLET') ||
+          s.toUpperCase().includes('CERTIFICATE') ||
+          s.toUpperCase().includes('IBS') ||
+          s.toUpperCase() === 'CLOSED'
+        )
       );
-      return matchPo && isCompleted;
+      return isCompleted;
     });
 
-    const qty_rm = completedCalls
+    const qty_rm = poCompletedCalls
       .filter(c => c.stage === 'Raw Material')
-      .reduce((sum, c) => sum + (parseFloat(c.quantity_offered) || 0), 0);
+      .reduce((sum, c) => sum + (parseFloat(c.quantity_accepted ?? c.quantity_offered) || 0), 0);
 
-    const qty_process = completedCalls
+    const qty_process = poCompletedCalls
       .filter(c => c.stage === 'Process')
-      .reduce((sum, c) => sum + (parseFloat(c.quantity_offered) || 0), 0);
+      .reduce((sum, c) => sum + (parseFloat(c.quantity_accepted ?? c.quantity_offered) || 0), 0);
 
-    const qty_final = completedCalls
+    const qty_final = poCompletedCalls
       .filter(c => c.stage === 'Final')
-      .reduce((sum, c) => sum + (parseFloat(c.quantity_offered) || 0), 0);
+      .reduce((sum, c) => sum + (parseFloat(c.quantity_accepted ?? c.quantity_offered) || 0), 0);
 
     const enhancedItem = {
       ...item,
@@ -847,9 +1169,41 @@ const VendorDashboardPage = ({ onBack }) => {
   const handleCloseInspectionModal = () => {
     setIsInspectionModalOpen(false);
     setSelectedPOItem(null);
+    // Reset modify and view mode
+    setIsModifyMode(false);
+    setIsViewOnlyMode(false);
+    setModifyingCall(null);
   };
 
+  const isSubmittingCallRef = useRef(false);
+
   const handleSubmitInspectionRequest = async (data) => {
+    if (isSubmittingCallRef.current) {
+      return;
+    }
+
+    const existingDuplicate = findDuplicateActiveCall(
+      [...requestedCalls, ...completedCalls],
+      {
+        vendorId: user?.userName || data.vendorId,
+        placeOfInspection: data.placeOfInspection,
+        companyName: data.company_name,
+        unitName: data.unit_name,
+        poNo: data.po_no,
+        poSerialNo: data.po_serial_no,
+        typeOfCall: data.type_of_call
+      }
+    );
+
+    if (existingDuplicate) {
+      setNotification({
+        message: `❌ Duplicate inspection call blocked: an active ${existingDuplicate.typeOfCall || data.type_of_call} call (${existingDuplicate.icNumber}, status: ${existingDuplicate.status}) already exists for Unit/POI "${existingDuplicate.unitName || data.unit_name || data.placeOfInspection}" and PO Serial No "${data.po_serial_no}".`,
+        type: 'error'
+      });
+      return;
+    }
+
+    isSubmittingCallRef.current = true;
     setIsLoading(true);
     try {
       // Step 1: Save inspection call data to DATABASE
@@ -886,7 +1240,10 @@ const VendorDashboardPage = ({ onBack }) => {
             unitAddress: data.unit_address,
             remarks: data.remarks,
             createdBy: parseInt(user.userId) || user.userId, // Use logged-in userId
-            updatedBy: parseInt(user.userId) || user.userId  // Use logged-in userId
+            updatedBy: parseInt(user.userId) || user.userId, // Use logged-in userId
+            callNature: data.call_nature || data.callNature || 'FRESH',
+            isDivertedMaterial: Boolean(data.is_diverted_material) || data.call_nature === 'DIVERTED',
+            sourceIcNo: data.source_ic_no || null
           },
           processInspectionDetails: data.process_lot_heat_mapping.map(lotHeat => ({
             // Send ALL selected RM IC numbers as comma-separated string per lot row
@@ -948,7 +1305,10 @@ const VendorDashboardPage = ({ onBack }) => {
             unitAddress: data.unit_address,
             remarks: data.remarks || '',
             createdBy: parseInt(user.userId) || user.userId, // Use logged-in userId
-            updatedBy: parseInt(user.userId) || user.userId  // Use logged-in userId
+            updatedBy: parseInt(user.userId) || user.userId, // Use logged-in userId
+            callNature: data.call_nature || data.callNature || 'FRESH',
+            isDivertedMaterial: Boolean(data.is_diverted_material) || data.call_nature === 'DIVERTED',
+            sourceIcNo: data.source_ic_no || null
           },
           finalInspectionDetails: {
             // ---- Send ALL selected RM IC and Process IC numbers (new multi-select fields) ----
@@ -1048,9 +1408,9 @@ const VendorDashboardPage = ({ onBack }) => {
         fetchRequestedCalls();
         fetchPOAssignedData();
         fetchInventoryEntries();
-        
+
         // Show the new entry by switching to the "Requested Calls" tab
-        setActiveTab('requested-calls'); 
+        setActiveTab('requested-calls');
 
       } else {
         throw new Error('Failed to save inspection call');
@@ -1064,10 +1424,11 @@ const VendorDashboardPage = ({ onBack }) => {
       let errorMessage = error.message || 'Unknown error occurred';
       let errorDetails = '';
 
-      // Check if error has response data (from backend API)
-      if (error.response?.data) {
-        const backendError = error.response.data;
-        errorMessage = backendError.message || backendError.error || errorMessage;
+      // Check if error has response data (from httpClient ApiError or axios-style response)
+      const backendPayload = error.response?.data || error.data;
+      if (backendPayload) {
+        const backendError = backendPayload;
+        errorMessage = backendError?.responseStatus?.message || backendError.message || backendError.error || errorMessage;
 
         // Check for validation errors
         if (backendError.validationErrors) {
@@ -1082,11 +1443,274 @@ const VendorDashboardPage = ({ onBack }) => {
           errorMessage.includes('exceeds available quantity')) {
           errorDetails += '\n\n⚠️ Inventory Issue:\nThe offered quantity exceeds the available quantity in inventory.\nPlease check the heat numbers and reduce the offered quantities.';
         }
+
+        // Mask SQL and internal exceptions with a user-friendly message
+        if (errorMessage.includes('could not execute statement') || errorMessage.includes('SQL') || errorMessage.includes('Exception')) {
+          errorMessage = 'Please contact admin or support team.';
+        }
+      } else if (errorMessage.includes('Network Error') || errorMessage.includes('could not execute statement') || errorMessage.includes('SQL')) {
+        errorMessage = 'Please contact admin or support team.';
       }
 
       // Show user-friendly error message
       setNotification({
-        message: `❌ Failed to raise inspection call\n\n${errorMessage}${errorDetails}`,
+        message: `❌ Failed to raise inspection call. ${errorMessage}${errorDetails}`,
+        type: 'error'
+      });
+    } finally {
+      isSubmittingCallRef.current = false;
+      setIsLoading(false);
+    }
+  };
+
+  // ============ MODIFY INSPECTION CALL HANDLER ============
+  const handleSubmitModifyRequest = async (data) => {
+    if (!modifyingCall) return;
+    setIsLoading(true);
+    try {
+      const icNumber = modifyingCall.call_no;
+      const updatedBy = String(user.userId);
+      const prevQty = parseFloat(modifyingCall.quantity_offered || modifyingCall.offeredQty || modifyingCall.offeredQtyErc || modifyingCall.totalOfferedQty || 0);
+
+      if (data.type_of_call === 'Raw Material') {
+        const newOfferedQtyErc = parseInt(data.rm_offered_qty_erc) || 0;
+        if (prevQty > 0 && newOfferedQtyErc > 0 && newOfferedQtyErc < prevQty) {
+          setNotification({
+            message: `❌ Modification not allowed: Call quantity cannot be decreased. Previous quantity: ${prevQty}, entered: ${newOfferedQtyErc}`,
+            type: 'error'
+          });
+          setIsLoading(false);
+          return;
+        }
+
+        // Build only the modified fields for InspectionCallRequestDto
+        const icFields = {
+          desiredInspectionDate: data.desired_inspection_date || null,
+          placeOfInspection: data.placeOfInspection || null,
+          remarks: data.remarks || null,
+          ercType: data.type_of_erc || null,
+          updatedBy
+        };
+
+        // Build only the modified fields for RmInspectionDetailsRequestDto
+        const heatQuantities = (data.rm_heat_tc_mapping || []).map(heat => ({
+          heatNumber: heat.heatNumber || null,
+          manufacturer: heat.manufacturer || null,
+          offeredQty: parseFloat(heat.offeredQty) || null,
+          tcNumber: heat.tcNumber || null,
+          tcDate: heat.tcDate || null,
+          tcQuantity: parseFloat(heat.tcQty) || null,
+          qtyLeft: null,
+          qtyAccepted: null,
+          qtyRejected: null,
+          rejectionReason: null
+        }));
+
+        const chemicalAnalysis = (data.rm_heat_tc_mapping || []).map(heat => ({
+          heatNumber: heat.heatNumber || null,
+          carbon: parseFloat(heat.chemical_carbon) || null,
+          manganese: parseFloat(heat.chemical_manganese) || null,
+          silicon: parseFloat(heat.chemical_silicon) || null,
+          sulphur: parseFloat(heat.chemical_sulphur) || null,
+          phosphorus: parseFloat(heat.chemical_phosphorus) || null,
+          chromium: parseFloat(heat.chemical_chromium) || null
+        }));
+
+        // Calculate the total offered quantity dynamically from the individual heat mappings
+        const calculatedTotalQtyMt = heatQuantities.reduce((sum, h) => sum + (h.offeredQty || 0), 0);
+
+        const rmFields = {
+          totalOfferedQtyMt: calculatedTotalQtyMt || parseFloat(data.rm_total_offered_qty_mt) || null,
+          offeredQtyErc: parseInt(data.rm_offered_qty_erc) || null,
+          heatNumbers: heatQuantities.map(h => h.heatNumber).filter(Boolean).join(',') || null,
+          tcNumber: heatQuantities[0]?.tcNumber || null,
+          tcDate: heatQuantities[0]?.tcDate || null,
+          tcQuantity: heatQuantities[0]?.tcQuantity || null,
+          manufacturer: heatQuantities[0]?.manufacturer || null,
+          heatQuantities: heatQuantities.length > 0 ? heatQuantities : null,
+          chemicalAnalysis: chemicalAnalysis.length > 0 ? chemicalAnalysis : null
+        };
+
+        // Remove null values from top-level rmFields (only send non-null to backend)
+        const filteredRmFields = Object.fromEntries(
+          Object.entries(rmFields).filter(([, v]) => v !== null && v !== undefined)
+        );
+        const filteredIcFields = Object.fromEntries(
+          Object.entries(icFields).filter(([, v]) => v !== null && v !== undefined && v !== '')
+        );
+
+        const response = await inspectionCallService.modifyRMInspectionCall(
+          icNumber,
+          filteredIcFields,
+          filteredRmFields
+        );
+
+        if (response && response.success !== false) {
+          setNotification({
+            message: `✅ Inspection Call ${icNumber} modified successfully!`,
+            type: 'success'
+          });
+          handleCloseInspectionModal();
+          fetchRequestedCalls();
+        } else {
+          throw new Error('Modification failed on the server');
+        }
+      } else if (data.type_of_call === 'Process') {
+        const processDetails = (data.process_lot_heat_mapping || []).map(lotHeat => ({
+          rmIcNumber: data.process_rm_ic_numbers && data.process_rm_ic_numbers.length > 0
+            ? data.process_rm_ic_numbers.join(',')
+            : null,
+          lotNumber: lotHeat.lotNumber || null,
+          heatNumber: lotHeat.heatNumber || null,
+          manufacturer: lotHeat.manufacturer || null,
+          manufacturerHeat: lotHeat.manufacturerHeat || null,
+          offeredQty: parseInt(lotHeat.offeredQty) || null,
+          totalAcceptedQtyRm: parseInt(lotHeat.totalAcceptedQtyRm) || null,
+          declaredLotSize: parseInt(lotHeat.declaredLotSize) || null,
+          tentativeStartDate: lotHeat.tentativeStartDate || null,
+          companyId: data.company_id || null,
+          companyName: data.company_name || null,
+          unitId: data.unit_id || null,
+          unitName: data.unit_name || null,
+          unitAddress: data.unit_address || null
+        }));
+
+        const totalNewProcessQty = processDetails.reduce((sum, p) => sum + (p.offeredQty || 0), 0);
+        if (prevQty > 0 && totalNewProcessQty > 0 && totalNewProcessQty < prevQty) {
+          setNotification({
+            message: `❌ Modification not allowed: Call quantity cannot be decreased. Previous quantity: ${prevQty}, entered: ${totalNewProcessQty}`,
+            type: 'error'
+          });
+          setIsLoading(false);
+          return;
+        }
+
+        const icFields = {
+          desiredInspectionDate: data.desired_inspection_date || null,
+          placeOfInspection: data.placeOfInspection || null,
+          remarks: data.remarks || null,
+          ercType: data.type_of_erc || null,
+          updatedBy
+        };
+
+        const filteredIcFields = Object.fromEntries(
+          Object.entries(icFields).filter(([, v]) => v !== null && v !== undefined && v !== '')
+        );
+
+        const response = await inspectionCallService.modifyProcessInspectionCall(
+          icNumber,
+          filteredIcFields,
+          processDetails
+        );
+
+        if (response && response.success !== false) {
+          setNotification({
+            message: `✅ Process Inspection Call ${icNumber} modified successfully!`,
+            type: 'success'
+          });
+          handleCloseInspectionModal();
+          fetchRequestedCalls();
+        } else {
+          throw new Error('Modification failed on the server');
+        }
+      } else if (data.type_of_call === 'Final') {
+        const totalNewFinalQty = parseInt(data.final_total_qty) || 0;
+        if (prevQty > 0 && totalNewFinalQty > 0 && totalNewFinalQty < prevQty) {
+          setNotification({
+            message: `❌ Modification not allowed: Call quantity cannot be decreased. Previous quantity: ${prevQty}, entered: ${totalNewFinalQty}`,
+            type: 'error'
+          });
+          setIsLoading(false);
+          return;
+        }
+
+        const icFields = {
+          desiredInspectionDate: data.desired_inspection_date || null,
+          placeOfInspection: data.placeOfInspection || null,
+          remarks: data.remarks || null,
+          ercType: data.type_of_erc || null,
+          updatedBy
+        };
+
+        const finalDetails = {
+          rmIcNumbers: data.final_rm_ic_numbers || [],
+          processIcNumbers: data.final_process_ic_numbers || [],
+          rmIcNumber: data.final_rm_ic_numbers && data.final_rm_ic_numbers.length > 0
+            ? data.final_rm_ic_numbers[0]
+            : null,
+          processIcNumber: data.final_process_ic_numbers && data.final_process_ic_numbers.length > 0
+            ? data.final_process_ic_numbers[0]
+            : null,
+          companyId: parseInt(data.company_id) || null,
+          companyName: data.company_name || null,
+          unitId: parseInt(data.unit_id) || null,
+          unitName: data.unit_name || null,
+          unitAddress: data.unit_address || null,
+          totalLots: data.final_lot_numbers ? data.final_lot_numbers.length : 0,
+          totalOfferedQty: parseInt(data.final_total_qty) || 0
+        };
+
+        const lotDetails = (data.final_lots_data || []).map(lot => ({
+          lotNumber: lot.lotNumber || null,
+          heatNumber: lot.heatNo || '',
+          manufacturer: '',
+          manufacturerHeat: lot.heatNo || '',
+          offeredQty: parseInt(lot.offeredQty) || null,
+          noOfBags: parseInt(lot.noOfBags) || null,
+          processIcNumber: data.final_process_ic_numbers && data.final_process_ic_numbers.length > 0
+            ? data.final_process_ic_numbers.join(',')
+            : null
+        }));
+
+        const filteredIcFields = Object.fromEntries(
+          Object.entries(icFields).filter(([, v]) => v !== null && v !== undefined && v !== '')
+        );
+        const filteredFinalDetails = Object.fromEntries(
+          Object.entries(finalDetails).filter(([, v]) => v !== null && v !== undefined)
+        );
+
+        const response = await inspectionCallService.modifyFinalInspectionCall(
+          icNumber,
+          filteredIcFields,
+          filteredFinalDetails,
+          lotDetails
+        );
+
+        if (response && response.success !== false) {
+          setNotification({
+            message: `✅ Final Inspection Call ${icNumber} modified successfully!`,
+            type: 'success'
+          });
+          handleCloseInspectionModal();
+          fetchRequestedCalls();
+        } else {
+          throw new Error('Modification failed on the server');
+        }
+      } else {
+        setNotification({
+          message: `⚠️ Unknown call type: ${data.type_of_call}`,
+          type: 'warning'
+        });
+        handleCloseInspectionModal();
+      }
+    } catch (error) {
+      console.error('❌ Error modifying inspection call:', error);
+
+      let errorMessage = error.message || 'Unknown error';
+      if (error.response?.data?.responseStatus?.message) {
+        errorMessage = error.response.data.responseStatus.message;
+      } else if (error.response?.data?.message) {
+        errorMessage = error.response.data.message;
+      } else if (error.response?.data?.error) {
+        errorMessage = error.response.data.error;
+      }
+
+      if (errorMessage.includes('could not execute statement') || errorMessage.includes('SQL') || errorMessage.includes('Exception') || errorMessage.includes('Network Error')) {
+        errorMessage = 'Please contact admin or support team.';
+      }
+
+      setNotification({
+        message: `❌ Failed to modify inspection call. ${errorMessage}`,
         type: 'error'
       });
     } finally {
@@ -1143,6 +1767,7 @@ const VendorDashboardPage = ({ onBack }) => {
         companyName: entry.companyName,
         unitId: entry.unitId,
         unitName: entry.unitName,
+        tcFilePath: entry.tcFilePath,
         createdAt: entry.createdAt
       }));
 
@@ -1209,6 +1834,7 @@ const VendorDashboardPage = ({ onBack }) => {
           companyName: response.data.companyName,
           unitId: data.unitId || response.data.unitName,
           unitName: response.data.unitName,
+          tcFilePath: response.data.tcFilePath,
           createdAt: response.data.createdAt
         };
 
@@ -1266,13 +1892,8 @@ const VendorDashboardPage = ({ onBack }) => {
     // Set the entry to be edited
     setEditingInventoryEntry(entry);
 
-    // Scroll to the inventory form section
-    setTimeout(() => {
-      const formSection = document.querySelector('.inventory-form-section');
-      if (formSection) {
-        formSection.scrollIntoView({ behavior: 'smooth' });
-      }
-    }, 100);
+    // Open the inventory form modal
+    setIsInventoryModalOpen(true);
   };
 
   const handleDeleteInventoryEntry = (entry) => {
@@ -1299,12 +1920,13 @@ const VendorDashboardPage = ({ onBack }) => {
         // Remove from local state
         setInventoryEntries(prev => prev.filter(entry => entry.id !== selectedInventoryEntry.id));
 
-        // Close modal
+        // Close modal and show notification
         setIsDeleteConfirmModalOpen(false);
         setSelectedInventoryEntry(null);
+        showNotification(`✅ Inventory entry deleted successfully!\n\nHeat Number: ${selectedInventoryEntry.heatNumber}\nTC Number: ${selectedInventoryEntry.tcNumber}`, 'success');
 
-        // Show success message
-        alert(`✅ Inventory entry deleted successfully!\n\nHeat Number: ${selectedInventoryEntry.heatNumber}\nTC Number: ${selectedInventoryEntry.tcNumber}`);
+        // Refresh inventory list
+        fetchInventoryEntries();
 
         console.log('✅ Entry deleted successfully');
       } else {
@@ -1312,7 +1934,7 @@ const VendorDashboardPage = ({ onBack }) => {
       }
     } catch (error) {
       console.error('❌ Error deleting entry:', error);
-      alert(`❌ Failed to delete inventory entry:\n\n${error.message || 'Unknown error occurred'}`);
+      showNotification(`❌ Failed to delete inventory entry:\n\n${error.message || 'Unknown error occurred'}`, 'error');
     } finally {
       setIsDeletingEntry(false);
     }
@@ -1331,11 +1953,11 @@ const VendorDashboardPage = ({ onBack }) => {
       // Add to Sub PO list
       setSubPOList(prev => [...prev, newSubPO]);
 
-      alert(`Sub PO ${subPOData.sub_po_number} submitted for approval successfully!`);
+      showNotification(`Sub PO ${subPOData.sub_po_number} submitted for approval successfully!`, 'success');
       handleCloseAddSubPOModal();
     } catch (error) {
       console.error('Error submitting Sub PO:', error);
-      alert('Failed to submit Sub PO. Please try again.');
+      showNotification('Failed to submit Sub PO. Please try again.', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -1386,10 +2008,11 @@ const VendorDashboardPage = ({ onBack }) => {
   // eslint-disable-next-line no-unused-vars
   const handleDownloadDocuments = (call) => {
     console.log('Downloading documents for:', call.call_no);
-    alert(`Downloading documents for ${call.call_no}:\n- ${call.inspection_details?.documents?.join('\n- ') || 'No documents available'}`);
+    showNotification(`Downloading documents for ${call.call_no}:\n- ${call.inspection_details?.documents?.join('\n- ') || 'No documents available'}`, 'info');
   };
 
   // ============ COMPLETED CALLS ROW HANDLERS ============
+  // eslint-disable-next-line no-unused-vars
   const toggleCompletedRow = (callId) => {
     setExpandedCompletedRows(prev => ({
       ...prev,
@@ -1397,7 +2020,18 @@ const VendorDashboardPage = ({ onBack }) => {
     }));
   };
 
+  const handleCompletedCallsSort = (column) => {
+    if (column === 'actions') return;
+    if (completedCallsSortColumn === column) {
+      setCompletedCallsSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
+    } else {
+      setCompletedCallsSortColumn(column);
+      setCompletedCallsSortDirection('asc');
+    }
+  };
+
   // View Full Inspection Summary modal handlers
+  // eslint-disable-next-line no-unused-vars
   const handleOpenInspectionSummaryModal = (call) => {
     setSelectedCompletedCall(call);
     setIsInspectionSummaryModalOpen(true);
@@ -1408,19 +2042,767 @@ const VendorDashboardPage = ({ onBack }) => {
     setSelectedCompletedCall(null);
   };
 
+  // Helper: true only when completed call status is Send to IBS (not withdraw / cancel / reject / others)
+  const isCompletedCallSendToIbs = (call) => {
+    if (!call) return false;
+    if (call.isClosed) return true;
+    const wf = String(call.workflowStatus || call.workflow_status || '').trim().toUpperCase();
+    const st = String(call.status || '').trim().toUpperCase();
+    const jb = String(call.jobStatus || call.job_status || '').trim().toUpperCase();
+    const act = String(call.action || call.latestAction || '').trim().toUpperCase();
+    const ibs = String(call.ibsStatus || call.ibs_status || '').trim().toUpperCase();
+    const combined = `${wf} ${st} ${jb} ${act} ${ibs}`;
+    if (combined.includes('WITHDRAW') || combined.includes('CANCEL') || combined.includes('REJECT')) {
+      return false;
+    }
+    return (
+      combined.includes('SEND_CALL_TO_IBS') ||
+      combined.includes('SENT_TO_IBS') ||
+      combined.includes('SEND_TO_IBS') ||
+      combined.includes('SENT_CALL_TO_IBS') ||
+      combined.includes('SEND CALL TO IBS') ||
+      combined.includes('SENT CALL TO IBS') ||
+      combined.includes('CLOSED') ||
+      combined.includes('IBS')
+    );
+  };
+
   // Download IC handler
-  const handleDownloadIC = (call) => {
-    console.log('Downloading IC for:', call.ic_number);
-    alert(`Downloading Inspection Certificate: ${call.ic_number}\nFor Call: ${call.call_no}`);
+  const handleDownloadIC = async (call) => {
+    if (!isCompletedCallSendToIbs(call)) {
+      showNotification('IC is available only for calls with Send to IBS status.', 'warning');
+      return;
+    }
+    const candidateKeys = Array.from(new Set([
+      call?.ic_number,
+      call?.icNumber,
+      call?.call_no,
+      call?.callNumber,
+      call?.requestId
+    ].filter(Boolean).map(v => String(v).trim())));
+
+    if (candidateKeys.length === 0) {
+      showNotification('IC Number not found.', 'error');
+      return;
+    }
+
+    const displayIcNum = candidateKeys[0];
+    setPdfGeneratingText({
+      title: 'Downloading Certificate',
+      subtitle: `Fetching signed IC certificate for ${displayIcNum}...`
+    });
+    setPdfGenerating(true);
+    try {
+      let response = null;
+      let matchedKey = displayIcNum;
+      let lastError = null;
+
+      for (const key of candidateKeys) {
+        try {
+          const res = await viewSignedCertificate(key);
+          if (res && (res.signedData || res.url || res.blobUrl)) {
+            response = res;
+            matchedKey = key;
+            break;
+          }
+        } catch (err) {
+          lastError = err;
+        }
+      }
+
+      if (response && response.signedData) {
+        // Base64 to blob and download
+        const byteCharacters = atob(response.signedData);
+        const byteNumbers = new Array(byteCharacters.length);
+        for (let i = 0; i < byteCharacters.length; i++) {
+          byteNumbers[i] = byteCharacters.charCodeAt(i);
+        }
+        const byteArray = new Uint8Array(byteNumbers);
+        const blob = new Blob([byteArray], { type: 'application/pdf' });
+
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = response.fileName || `Inspection_Certificate_${matchedKey}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+
+        // Open automatically in new tab
+        window.open(url, '_blank');
+        setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+
+        showNotification('Inspection Certificate downloaded successfully!', 'success');
+      } else if (response && (response.url || response.blobUrl)) {
+        const directUrl = response.url || response.blobUrl;
+        const a = document.createElement('a');
+        a.href = directUrl;
+        a.download = response.fileName || `Inspection_Certificate_${matchedKey}.pdf`;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showNotification('Inspection Certificate opened successfully!', 'success');
+      } else if (lastError) {
+        throw lastError;
+      } else {
+        showNotification('No signed certificate data found.', 'warning');
+      }
+    } catch (error) {
+      console.error('Failed to download IC:', error);
+      showNotification(`Failed to download IC: ${error.message}`, 'error');
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  // Download Merged IC and Correction Slips handler
+  const handleDownloadMergedIc = async (call) => {
+    if (!call) return;
+    const cleanCallNo = String(call?.call_no || call?.callNumber || call?.requestId || '').trim();
+    if (!cleanCallNo) {
+      showNotification('Call Number not found.', 'error');
+      return;
+    }
+
+    try {
+      showNotification(`Checking Correction Slips for ${cleanCallNo}...`, 'info');
+      const success = await downloadMergedIcAndCorrectionSlip(cleanCallNo, {
+        onNotFound: (msg) => {
+          showNotification(msg || 'No correction slip has been found this call', 'info');
+        }
+      });
+      if (success) {
+        showNotification('IC & Correction Slips PDF downloaded successfully!', 'success');
+      }
+    } catch (err) {
+      console.error('Error downloading merged IC & correction slips:', err);
+      const msg = err.message || 'No correction slip has been found this call';
+      if (msg.includes('No correction slip') || msg.includes('404')) {
+        showNotification('No correction slip has been found this call', 'info');
+      } else {
+        showNotification(msg, 'error');
+      }
+    }
+  };
+
+  const handleOpenPoItemHeatDetails = async (poSrNo) => {
+    setSelectedPoSrNoForHeatDetails(poSrNo);
+    setIsFetchingHeatDetails(true);
+    setPoItemHeatDetailsData([]);
+    setIsPoItemHeatDetailsModalOpen(true);
+
+    try {
+      const response = await inspectionCallService.getHeatDetailsByPoSrNo(poSrNo);
+      if (response && response.success) {
+        const rawData = response.data || [];
+        const grouped = rawData.reduce((acc, curr) => {
+          const { callNo, heatNo, tcNo, offeredQty, acceptedQty, rejectedQty, weightAcceptedMt, weightRejectedMt } = curr;
+          const cNo = callNo || 'N/A';
+          const hNo = heatNo || 'N/A';
+          const key = cNo + '_' + hNo;
+
+          if (!acc[key]) {
+            acc[key] = {
+              callNo: cNo,
+              heatNo: hNo,
+              tcNos: tcNo ? [tcNo] : [],
+              offeredQty: parseFloat(offeredQty || 0),
+              acceptedQty: parseFloat(acceptedQty || 0),
+              rejectedQty: parseFloat(rejectedQty || 0),
+              weightAcceptedMt: parseFloat(weightAcceptedMt || 0),
+              weightRejectedMt: parseFloat(weightRejectedMt || 0)
+            };
+          } else {
+            if (tcNo && !acc[key].tcNos.includes(tcNo)) {
+              acc[key].tcNos.push(tcNo);
+            }
+            acc[key].offeredQty += parseFloat(offeredQty || 0);
+          }
+          return acc;
+        }, {});
+
+        const groupedArray = Object.values(grouped).map(item => ({
+          ...item,
+          tcNo: item.tcNos.length > 0 ? item.tcNos.join(', ') : '-'
+        }));
+
+        // Sort by callNo descending
+        groupedArray.sort((a, b) => b.callNo.localeCompare(a.callNo));
+
+        setPoItemHeatDetailsData(groupedArray);
+      } else {
+        showNotification('Failed to fetch heat details for this PO Item.', 'error');
+      }
+    } catch (error) {
+      console.error('Failed to fetch heat details for this PO Item:', error);
+      showNotification('Error fetching heat details.', 'error');
+    } finally {
+      setIsFetchingHeatDetails(false);
+    }
+  };
+
+  const handleOpenHeatDetails = async (call) => {
+    if (!call?.call_no) {
+      showNotification('Call ID not found.', 'error');
+      return;
+    }
+    setIsFetchingHeatDetails(true);
+    setHeatDetailsData([]);
+    setIsHeatDetailsModalOpen(true);
+
+    try {
+      const response = await inspectionCallService.getHeatDetails(call.call_no);
+      if (response && response.success) {
+        const rawData = response.data || [];
+        const grouped = rawData.reduce((acc, curr) => {
+          const { heatNo, tcNo, offeredQty, acceptedQty, rejectedQty, weightAcceptedMt, weightRejectedMt } = curr;
+          const hNo = heatNo || 'N/A';
+          if (!acc[hNo]) {
+            acc[hNo] = {
+              heatNo: hNo,
+              tcNos: tcNo ? [tcNo] : [],
+              offeredQty: parseFloat(offeredQty || 0),
+              acceptedQty: parseFloat(acceptedQty || 0),
+              rejectedQty: parseFloat(rejectedQty || 0),
+              weightAcceptedMt: parseFloat(weightAcceptedMt || 0),
+              weightRejectedMt: parseFloat(weightRejectedMt || 0)
+            };
+          } else {
+            if (tcNo && !acc[hNo].tcNos.includes(tcNo)) {
+              acc[hNo].tcNos.push(tcNo);
+            }
+            acc[hNo].offeredQty += parseFloat(offeredQty || 0);
+          }
+          return acc;
+        }, {});
+
+        const groupedArray = Object.values(grouped).map(item => ({
+          ...item,
+          tcNo: item.tcNos.length > 0 ? item.tcNos.join(', ') : 'N/A',
+          offeredQty: Math.round(item.offeredQty * 1000) / 1000,
+          acceptedQty: Math.round(item.acceptedQty * 1000) / 1000,
+          rejectedQty: Math.round(item.rejectedQty * 1000) / 1000,
+          weightAcceptedMt: Math.round(item.weightAcceptedMt * 1000) / 1000,
+          weightRejectedMt: Math.round(item.weightRejectedMt * 1000) / 1000
+        }));
+        setHeatDetailsData(groupedArray);
+      } else {
+        showNotification('Failed to fetch heat details.', 'error');
+      }
+    } catch (error) {
+      console.error('Error fetching heat details:', error);
+      showNotification('Error fetching heat details.', 'error');
+    } finally {
+      setIsFetchingHeatDetails(false);
+    }
+  };
+
+  // Download Call Letter handler
+  const handleDownloadCallLetter = async (call) => {
+    if (!call?.call_no) {
+      showNotification('Call ID not found. Cannot generate PDF.', 'error');
+      return;
+    }
+    setPdfGeneratingText({
+      title: 'Generating Call Letter',
+      subtitle: 'Fetching call details and generating PDF...'
+    });
+    setPdfGenerating(true);
+    try {
+      const url = `${getBaseUrl()}/call-letter/details?requestId=${encodeURIComponent(call.call_no)}`;
+      const token = localStorage.getItem('authToken');
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token && { 'Authorization': `Bearer ${token}` }),
+      };
+      const response = await fetch(url, { method: 'GET', headers });
+      if (!response.ok) {
+        throw new Error(`Failed to fetch call letter details`);
+      }
+      const json = await response.json();
+      const details = json.responseData ?? json.data ?? json;
+
+      // Merge on top of existing call data
+      const enrichedCall = {
+        ...call,
+        ...details,
+        callNumber: call.call_no,
+        poNumber: call.po_no
+      };
+
+      const doc = generateCallLetterPDF(enrichedCall, false); // generate without downloading internally
+      const filename = `Call_Letter_${String(enrichedCall.callNumber || enrichedCall.call_no).replace(/[^a-zA-Z0-9-_]/g, '_')}.pdf`;
+
+      const pdfBlob = doc.output('blob');
+      const pdfUrl = URL.createObjectURL(pdfBlob);
+
+      // Download automatically
+      const link = document.createElement('a');
+      link.href = pdfUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      // Open automatically in new tab
+      window.open(pdfUrl, '_blank');
+      setTimeout(() => URL.revokeObjectURL(pdfUrl), 1000);
+
+      showNotification('Call Letter PDF downloaded successfully!', 'success');
+    } catch (err) {
+      console.error('Failed to generate Call Letter PDF:', err);
+      showNotification('Failed to fetch call letter details. Please try again.', 'error');
+    } finally {
+      setPdfGenerating(false);
+    }
   };
 
   // Download Inspection Documents handler
+  // eslint-disable-next-line no-unused-vars
   const handleDownloadInspectionDocuments = (call) => {
     console.log('Downloading inspection documents for:', call.call_no);
-    alert(`Downloading Inspection Documents for ${call.call_no}:\n- ${call.documents?.join('\n- ') || 'No documents available'}`);
+    showNotification(`Downloading Inspection Documents for ${call.call_no}:\n- ${call.documents?.join('\n- ') || 'No documents available'}`, 'info');
+  };
+
+  // Download Annexure using Case Letter Info API
+  const handleDownloadAnnexure = async (call) => {
+    if (!isCompletedCallSendToIbs(call)) {
+      showNotification('Annexure is available only for calls with Send to IBS status.', 'warning');
+      return;
+    }
+    const rawCallNo = call?.call_no || call?.callNumber || call?.requestId || '';
+    if (!rawCallNo) {
+      showNotification('Call Number not found.', 'error');
+      return;
+    }
+    const cleanCallNo = String(rawCallNo).trim();
+
+    setPdfGeneratingText({
+      title: 'Fetching Annexure',
+      subtitle: `Checking Annexure for Call No: ${cleanCallNo}...`
+    });
+    setPdfGenerating(true);
+
+    let fallbackTriggered = false;
+
+    try {
+      const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+      const headers = {
+        'Accept': 'application/json',
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+      };
+      const downloadHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+
+      const candidateKeys = Array.from(new Set([
+        cleanCallNo,
+        call.call_no,
+        call.callNumber,
+        call.requestId,
+        call.ic_number,
+        call.icNumber,
+        cleanCallNo.startsWith('ER-') ? cleanCallNo.replace('ER-', 'RPP-') : null,
+        cleanCallNo.startsWith('RPP-') ? cleanCallNo.replace('RPP-', 'ER-') : null
+      ].filter(Boolean).map(s => String(s).trim())));
+
+      const baseUrls = [
+        getBaseUrl(),
+        'https://api.ritesqasarthi.com/sarthi-backend/api',
+        'https://sarthibackendservice-bfe2eag3byfkbsa6.canadacentral-01.azurewebsites.net/sarthi-backend/api'
+      ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
+
+      let docData = null;
+      let matchedCallNo = cleanCallNo;
+      let matchedBase = getBaseUrl();
+
+      for (const bUrl of baseUrls) {
+        for (const k of candidateKeys) {
+          try {
+            const listRes = await fetch(`${bUrl}/ic-annexures/list?callNo=${encodeURIComponent(k)}&moduleType=ERC`, { headers });
+            if (listRes.ok) {
+              const listJson = await listRes.json();
+              const docs = listJson?.data || listJson?.responseData || (Array.isArray(listJson) ? listJson : []);
+              if (Array.isArray(docs) && docs.length > 0 && docs[0]) {
+                const first = docs[0];
+                const rawDocId = first.id || first.documentId;
+                docData = {
+                  source: 'ic-annexures',
+                  id: rawDocId,
+                  blobUrl: first.blobUrl || first.fileUrl || (rawDocId ? `${bUrl}/ic-annexures/download/${rawDocId}` : null),
+                  originalFileName: first.originalFileName || first.fileName || `Annexure_${k}.pdf`
+                };
+                matchedCallNo = k;
+                matchedBase = bUrl;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+        if (docData) break;
+      }
+
+      if (!docData) {
+        for (const bUrl of baseUrls) {
+          for (const k of candidateKeys) {
+            try {
+              const res = await fetch(`${bUrl}/case-letter/info/${encodeURIComponent(k)}`, { headers });
+              if (res.ok) {
+                const json = await res.json();
+                if (json && json.exists && json.data) {
+                  docData = {
+                    ...json.data,
+                    source: 'case-letter'
+                  };
+                  matchedCallNo = k;
+                  matchedBase = bUrl;
+                  break;
+                }
+              }
+            } catch (_) {}
+          }
+          if (docData) break;
+        }
+      }
+
+      if (docData) {
+        const fileName = docData.originalFileName || `Annexure_${matchedCallNo.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
+        const dlUrls = docData.source === 'ic-annexures'
+          ? [
+              docData.id ? `${matchedBase}/ic-annexures/download/${docData.id}` : null,
+              docData.blobUrl
+            ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i)
+          : [
+              `${matchedBase}/case-letter/download/${encodeURIComponent(matchedCallNo)}`,
+              `${matchedBase}/case-letter/view/${encodeURIComponent(matchedCallNo)}`
+            ].filter(Boolean);
+
+        for (const dlUrl of dlUrls) {
+          try {
+            const resp = await fetch(dlUrl, { method: 'GET', headers: downloadHeaders });
+            if (resp.ok) {
+              const blob = await resp.blob();
+              if (blob && blob.size > 0) {
+                const url = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = fileName;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                window.open(url, '_blank');
+                setTimeout(() => window.URL.revokeObjectURL(url), 3000);
+                showNotification(`Annexure for ${cleanCallNo} downloaded successfully!`, 'success');
+                return;
+              }
+            }
+          } catch (_) {}
+        }
+
+        if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
+          const link = document.createElement('a');
+          link.href = docData.blobUrl;
+          link.download = fileName;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          showNotification(`Annexure for ${cleanCallNo} opened successfully!`, 'success');
+          return;
+        }
+      }
+
+      // Fallback: generate ERC Annexures PDF directly from call data via background AnnexurePage
+      if (call?.call_no) {
+        fallbackTriggered = true;
+        setPdfGeneratingText({
+          title: 'Generating Annexures',
+          subtitle: `Generating Annexure PDF for Call No: ${cleanCallNo}...`
+        });
+        setAutoGenerateAnnexuresOnly(true);
+        setAutoGenerateAnnexuresCall(call);
+        return;
+      }
+
+      showNotification(`Annexure could not find for call no : ${cleanCallNo}`, 'warning');
+    } catch (err) {
+      console.error('Error downloading Annexure:', err);
+      showNotification(`Annexure could not find for call no : ${cleanCallNo}`, 'warning');
+    } finally {
+      if (!fallbackTriggered) {
+        setPdfGenerating(false);
+      }
+    }
+  };
+
+  // PO PDF Document download helper
+  const downloadPoDoc = (pdfPath, poNo) => {
+    if (!pdfPath) {
+      showNotification('PO document path not found.', 'warning');
+      return;
+    }
+    if (pdfPath.startsWith('http') || pdfPath.includes('ireps.gov.in')) {
+      window.open(pdfPath, '_blank');
+    } else {
+      const url = vendorCalibrationService.getFileUrl(pdfPath);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `PO_${poNo}.pdf`;
+      link.target = '_blank';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+  };
+
+  // Merging and Downloading logic once all buffers (including optional Annexures) are ready
+  const proceedWithMergeAndDownload = async (call, annexuresBuf) => {
+    // Force set worker source dynamically locally to prevent hot-reload caching of old URLs
+    pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
+
+    setPdfGeneratingText({
+      title: 'Merging Documents',
+      subtitle: 'Compiling PO, Call Letter, and Reports into a single PDF...'
+    });
+    setPdfGenerating(true);
+    console.log('[DownloadAllDocs] Starting merge for call:', call);
+
+    try {
+      const buffersToMerge = [];
+      let externalPoUrl = null;
+
+      // 1. Gather all documents in parallel
+      const fetchPO = (async () => {
+        const matchingPO = findMatchingPO(call.po_no || call.poNo);
+        if (!matchingPO || !matchingPO.pdfPath) return null;
+
+        const pdfPath = matchingPO.pdfPath;
+        if (pdfPath.startsWith('http') || pdfPath.includes('ireps.gov.in')) {
+          try {
+            const proxyUrl = `${getBaseUrl()}/vendor/proxy-pdf?url=${encodeURIComponent(pdfPath)}`;
+            const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = {
+              ...(token && { 'Authorization': `Bearer ${token}` }),
+            };
+            const res = await fetch(proxyUrl, { headers });
+            if (res.ok) {
+              return await res.arrayBuffer();
+            } else {
+              externalPoUrl = pdfPath;
+              return null;
+            }
+          } catch (e) {
+            console.error('[DownloadAllDocs] Error fetching external PO via proxy:', e);
+            externalPoUrl = pdfPath;
+            return null;
+          }
+        } else {
+          try {
+            const url = vendorCalibrationService.getFileUrl(pdfPath);
+            const token = localStorage.getItem('authToken') || localStorage.getItem('token');
+            const headers = {
+              ...(token && { 'Authorization': `Bearer ${token}` }),
+            };
+            const res = await fetch(url, { headers });
+            if (res.ok) {
+              return await res.arrayBuffer();
+            }
+            return null;
+          } catch (e) {
+            console.error('[DownloadAllDocs] Error fetching PO document:', e);
+            return null;
+          }
+        }
+      })();
+
+      const fetchCallLetter = (async () => {
+        if (call.workflowStatus === 'WITHDRAW') {
+          return null;
+        }
+        try {
+          const url = `${getBaseUrl()}/call-letter/details?requestId=${encodeURIComponent(call.call_no)}`;
+          const token = localStorage.getItem('authToken');
+          const headers = {
+            'Content-Type': 'application/json',
+            ...(token && { 'Authorization': `Bearer ${token}` }),
+          };
+          const response = await fetch(url, { method: 'GET', headers });
+          if (response.ok) {
+            const json = await response.json();
+            const details = json.responseData ?? json.data ?? json;
+            const enrichedCall = {
+              ...call,
+              ...details,
+              callNumber: call.call_no,
+              poNumber: call.po_no
+            };
+            const callLetterDoc = generateCallLetterPDF(enrichedCall, false); // generate without downloading
+            return callLetterDoc.output('arraybuffer');
+          }
+          return null;
+        } catch (e) {
+          console.error('[DownloadAllDocs] Error creating Call Letter PDF:', e);
+          return null;
+        }
+      })();
+
+      const fetchIC = (async () => {
+        if (!isCompletedCallSendToIbs(call)) {
+          return null;
+        }
+        try {
+          const icNum = call.ic_number || call.call_no;
+          const response = await viewSignedCertificate(icNum);
+          if (response && response.signedData) {
+            const byteCharacters = atob(response.signedData);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+              byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+            return byteArray.buffer;
+          }
+          return null;
+        } catch (e) {
+          console.error('[DownloadAllDocs] Error fetching IC document:', e);
+          return null;
+        }
+      })();
+
+      // Await all fetches in parallel
+      const [poBuf, callLetterBuf, icBuf] = await Promise.all([fetchPO, fetchCallLetter, fetchIC]);
+
+      if (poBuf) {
+        buffersToMerge.push(poBuf);
+        console.log('[DownloadAllDocs] PO PDF added to merge list. Size:', poBuf.byteLength);
+      }
+      if (annexuresBuf) {
+        buffersToMerge.push(annexuresBuf);
+        console.log('[DownloadAllDocs] Annexures PDF added to merge list. Size:', annexuresBuf.byteLength);
+      }
+      if (callLetterBuf) {
+        buffersToMerge.push(callLetterBuf);
+        console.log('[DownloadAllDocs] Call Letter PDF added to merge list. Size:', callLetterBuf.byteLength);
+      }
+      if (icBuf) {
+        buffersToMerge.push(icBuf);
+        console.log('[DownloadAllDocs] IC PDF added to merge list. Size:', icBuf.byteLength);
+      }
+
+      if (buffersToMerge.length === 0) {
+        if (externalPoUrl) {
+          showNotification('PO document is hosted on external IREPS portal. Opening PO document in a new tab.', 'info');
+          window.open(externalPoUrl, '_blank');
+        } else {
+          showNotification('No local documents found to merge.', 'warning');
+        }
+        return;
+      }
+
+      // Create a combined PDF using jsPDF
+      const combinedDoc = new jsPDF({ unit: 'pt' });
+      let hasPagesAdded = false;
+
+      // 2. Load and render pages in parallel for massive speedup!
+      const docPromises = buffersToMerge.map(buffer => pdfjsLib.getDocument({ data: buffer }).promise);
+      const pdfDocs = await Promise.all(docPromises);
+
+      const pageInfoList = [];
+      for (let docIdx = 0; docIdx < pdfDocs.length; docIdx++) {
+        const pdfDoc = pdfDocs[docIdx];
+        for (let pageNum = 1; pageNum <= pdfDoc.numPages; pageNum++) {
+          pageInfoList.push({ pdfDoc, pageNum });
+        }
+      }
+
+      // Render all pages concurrently
+      const renderPage = async ({ pdfDoc, pageNum }) => {
+        const page = await pdfDoc.getPage(pageNum);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const canvas = document.createElement('canvas');
+        const context = canvas.getContext('2d');
+        canvas.height = viewport.height;
+        canvas.width = viewport.width;
+
+        await page.render({ canvasContext: context, viewport: viewport }).promise;
+        const imgData = canvas.toDataURL('image/jpeg', 0.95);
+
+        const wPoints = viewport.width / 1.5;
+        const hPoints = viewport.height / 1.5;
+
+        return { imgData, wPoints, hPoints };
+      };
+
+      const renderedPages = await Promise.all(pageInfoList.map(renderPage));
+
+      // Append pages in the correct order
+      renderedPages.forEach(({ imgData, wPoints, hPoints }) => {
+        combinedDoc.addPage([wPoints, hPoints], wPoints > hPoints ? 'l' : 'p');
+        combinedDoc.addImage(imgData, 'JPEG', 0, 0, wPoints, hPoints, undefined, 'FAST');
+        hasPagesAdded = true;
+      });
+
+      if (hasPagesAdded) {
+        combinedDoc.deletePage(1); // delete initial blank page
+        const outFilename = `Combined_Inspection_Docs_${call.call_no}.pdf`;
+
+        const pdfBlob = combinedDoc.output('blob');
+        const pdfUrl = URL.createObjectURL(pdfBlob);
+
+        // Download automatically
+        const link = document.createElement('a');
+        link.href = pdfUrl;
+        link.download = outFilename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+
+        // Open automatically
+        window.open(pdfUrl, '_blank');
+        setTimeout(() => URL.revokeObjectURL(pdfUrl), 1000);
+
+        if (externalPoUrl) {
+          showNotification('Opened external PO document in a new tab, and downloaded other documents in a single combined PDF.', 'warning');
+          window.open(externalPoUrl, '_blank');
+        } else {
+          showNotification('All documents merged and downloaded in a single PDF successfully!', 'success');
+        }
+      } else {
+        showNotification('Failed to generate combined PDF.', 'error');
+      }
+
+    } catch (error) {
+      console.error('Failed to merge documents:', error);
+      showNotification(`Failed to merge and download documents: ${error.message}`, 'error');
+    } finally {
+      setPdfGenerating(false);
+    }
+  };
+
+  // Bulk download available completed inspection call documents in a single merged PDF
+  const handleDownloadAllDocs = async (call) => {
+    // Only generate/include Annexures & IC when status is Send to IBS
+    const hasAnnexures = Boolean(call?.call_no) && isCompletedCallSendToIbs(call);
+
+    setPdfGeneratingText({
+      title: 'Generating PDF',
+      subtitle: 'Fetching details and preparing documents for download...'
+    });
+    setPdfGenerating(true);
+
+    if (hasAnnexures) {
+      showNotification('Fetching and generating Annexures PDF in background...', 'info');
+      setAutoGenerateAnnexuresOnly(false);
+      setAutoGenerateAnnexuresCall(call);
+    } else {
+      // Just proceed without annexures
+      await proceedWithMergeAndDownload(call, null);
+    }
   };
 
   // Request IC Correction modal handlers
+  // eslint-disable-next-line no-unused-vars
   const handleOpenICCorrectionModal = (call) => {
     setSelectedCompletedCall(call);
     setIsICCorrectionModalOpen(true);
@@ -1471,11 +2853,11 @@ const VendorDashboardPage = ({ onBack }) => {
   //       timestamp: new Date().toISOString()
   //     });
 
-  //     alert(`Action "${action}" performed successfully on ${call.call_no}`);
+  //     showNotification(`Action "${action}" performed successfully on ${call.call_no}`, 'success');
   //     return response;
   //   } catch (error) {
   //     console.error('Failed to perform action:', error);
-  //     alert(`Failed to perform action: ${error.message || 'Unknown error'}`);
+  //     showNotification(`Failed to perform action: ${error.message || 'Unknown error'}`, 'error');
   //     throw error;
   //   }
   // }, [performTransitionAction, currentUser]);
@@ -1569,8 +2951,19 @@ const VendorDashboardPage = ({ onBack }) => {
       id: 'master-updating',
       label: 'Master Updating',
       description: 'Place / Factory / Contractor / Manufacturer'
+    },
+    {
+      id: 'material-diversion',
+      label: 'Material Diversion',
+      description: 'ERC Material Diversion & Basket Management'
+    },
+    {
+      id: 'feedback-system',
+      label: 'Feedback System',
+      description: 'View and rectify discrepancies'
     }
   ];
+
 
   // ============ MASTER ENTRIES HANDLERS ============
   const handleViewMasterEntry = useCallback((entry) => {
@@ -1593,9 +2986,9 @@ const VendorDashboardPage = ({ onBack }) => {
       setMasterItems(prev => prev.filter(item => item.id !== masterToDelete.id));
       setIsDeleteMasterConfirmOpen(false);
       setMasterToDelete(null);
-      alert(`Master entry for ${masterToDelete.company_name} - ${masterToDelete.unit_name} deleted successfully`);
+      showNotification(`Master entry for ${masterToDelete.company_name} - ${masterToDelete.unit_name} deleted successfully`, 'success');
     }
-  }, [masterToDelete]);
+  }, [masterToDelete, showNotification]);
 
   const handleCancelDeleteMaster = useCallback(() => {
     setIsDeleteMasterConfirmOpen(false);
@@ -1610,10 +3003,12 @@ const VendorDashboardPage = ({ onBack }) => {
   const handleMasterFormSubmit = useCallback((formData) => {
     if (isEditingMaster && selectedMasterEntry) {
       // Update existing entry
-      setMasterItems(prev => prev.map(item =>
+      const updatedItems = masterItems.map(item =>
         item.id === selectedMasterEntry.id ? { ...item, ...formData } : item
-      ));
-      alert(`Master entry updated successfully!`);
+      );
+      setMasterItems(updatedItems);
+      setIsViewMasterModalOpen(false);
+      showNotification(`Master entry updated successfully!`, 'success');
     } else {
       // Add new entry
       const newEntry = {
@@ -1621,184 +3016,988 @@ const VendorDashboardPage = ({ onBack }) => {
         ...formData
       };
       setMasterItems(prev => [...prev, newEntry]);
-      alert(`Master entry added successfully!`);
+      showNotification(`Master entry added successfully!`, 'success');
     }
     setIsEditingMaster(false);
     setSelectedMasterEntry(null);
-  }, [isEditingMaster, selectedMasterEntry, masterItems]);
+  }, [isEditingMaster, selectedMasterEntry, masterItems, showNotification]);
 
   const handleCancelEditMaster = useCallback(() => {
     setIsEditingMaster(false);
     setSelectedMasterEntry(null);
   }, []);
 
-  const handleModifyCall = (call) => {
-    // Logic to modify call - this would typically open the Raise Inspection Call form with populated data
-    alert(`Opening modification form for Call: ${call.call_no}`);
-    // In real implementation:
-    // setSelectedPOItem({ po: ..., item: ..., subPO: ... });
-    // setEditingCall(call);
-    // setIsInspectionModalOpen(true);
+  const handleModifyCall = async (call) => {
+    // Fetch full IC details to pre-fill the form
+    showNotification(`Fetching details for Call: ${call.call_no}...`, 'info');
+    try {
+      let prefilledData = null;
+      const matchingPO = findMatchingPO(call.po_no || call.poNo);
+      const poDateVal = matchingPO ? matchingPO.po_date : '';
+
+      if (call.stage === 'Raw Material') {
+        const response = await inspectionCallService.getICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const ic = response.data;
+          const rmDetails = ic.rmInspectionDetails || {};
+          const heatQuantities = ic.rmHeatQuantities || rmDetails.rmHeatQuantities || [];
+
+          // Map backend IC DTO fields back to form fields
+          prefilledData = {
+            // Common fields
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal,
+            po_description: rmDetails.itemDescription || '',
+            po_qty: rmDetails.itemQuantity || 0,
+            po_unit: rmDetails.unitOfMeasurement || '',
+            type_of_call: ic.typeOfCall || call.stage || 'Raw Material',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+            // Heat TC mapping from rmInspectionDetails
+            rm_heat_tc_mapping: (heatQuantities && heatQuantities.length > 0)
+              ? heatQuantities.map((h, idx) => {
+                const chem = h.chemicalAnalyses?.[0] || {};
+                return {
+                  id: Date.now() + idx,
+                  heatNumber: h.heatNumber || '',
+                  supplierName: h.manufacturer || '',
+                  compositeKey: `${h.heatNumber}|${h.manufacturer}`,
+                  tcNumber: h.tcNumber || '',
+                  tcDate: h.tcDate || '',
+                  manufacturer: h.manufacturer || '',
+                  invoiceNo: rmDetails.invoiceNumber || '',
+                  invoiceDate: rmDetails.invoiceDate || '',
+                  subPoNumber: rmDetails.subPoNumber || '',
+                  subPoDate: rmDetails.subPoDate || '',
+                  subPoQty: rmDetails.subPoQty != null ? `${rmDetails.subPoQty}` : '',
+                  subPoTotalValue: '',
+                  tcQty: h.tcQuantity != null ? `${h.tcQuantity}` : '',
+                  tcQtyRemaining: h.qtyLeft != null && h.qtyLeft !== 'null' ? `${h.qtyLeft}` : '',
+                  offeredQty: h.offeredQty != null ? h.offeredQty : '',
+                  maxQty: h.qtyLeft != null && h.qtyLeft !== 'null' ? parseFloat(h.qtyLeft) + (parseFloat(h.offeredQty) || 0) : '',
+                  unit: rmDetails.unitOfMeasurement || '',
+                  isLoading: false,
+                  isLoadingChemical: false,
+                  chemicalAutoFetched: !!h.chemicalAnalyses?.length,
+                  chemicalReadOnly: false,
+                  // Chemical analysis - per heat (mapped from chemicalAnalyses array)
+                  chemical_carbon: chem.carbon || '',
+                  chemical_manganese: chem.manganese || '',
+                  chemical_silicon: chem.silicon || '',
+                  chemical_sulphur: chem.sulphur || '',
+                  chemical_phosphorus: chem.phosphorus || ''
+                };
+              })
+              : [{
+                id: Date.now(),
+                heatNumber: rmDetails.heatNumbers || '',
+                supplierName: rmDetails.manufacturer || '',
+                compositeKey: `${rmDetails.heatNumbers}|${rmDetails.manufacturer}`,
+                tcNumber: rmDetails.tcNumber || '',
+                tcDate: rmDetails.tcDate || '',
+                manufacturer: rmDetails.manufacturer || '',
+                invoiceNo: rmDetails.invoiceNumber || '',
+                invoiceDate: rmDetails.invoiceDate || '',
+                subPoNumber: rmDetails.subPoNumber || '',
+                subPoDate: rmDetails.subPoDate || '',
+                subPoQty: rmDetails.subPoQty != null ? `${rmDetails.subPoQty}` : '',
+                subPoTotalValue: '',
+                tcQty: rmDetails.tcQuantity != null ? `${rmDetails.tcQuantity}` : '',
+                tcQtyRemaining: '',
+                offeredQty: rmDetails.totalOfferedQtyMt != null ? rmDetails.totalOfferedQtyMt : '',
+                maxQty: '',
+                unit: rmDetails.unitOfMeasurement || '',
+                isLoading: false,
+                isLoadingChemical: false,
+                chemicalAutoFetched: false,
+                chemicalReadOnly: false,
+                chemical_carbon: '',
+                chemical_manganese: '',
+                chemical_silicon: '',
+                chemical_sulphur: '',
+                chemical_phosphorus: ''
+              }],
+            rm_total_offered_qty_mt: rmDetails.totalOfferedQtyMt || 0,
+            rm_offered_qty_erc: rmDetails.offeredQtyErc || 0,
+            // Process & Final defaults
+            process_rm_ic_numbers: [],
+            process_book_set_nos: [],
+            process_lot_heat_mapping: [{
+              id: Date.now(),
+              lotNumber: '', heatNumber: '', manufacturer: '',
+              manufacturerHeat: '', offeredQty: '', totalAcceptedQtyRm: '',
+              declaredLotSize: '', tentativeStartDate: ''
+            }],
+            final_rm_ic_numbers: [],
+            final_process_ic_numbers: [],
+            final_lots_data: [],
+            final_lot_numbers: [],
+            final_manufacturer_heat: '',
+            final_erc_qty: '',
+            final_total_qty: '',
+            final_hdpe_bags: '',
+            final_total_erc_qty: '',
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      } else if (call.stage === 'Process') {
+        const response = await inspectionCallService.getProcessICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const data = response.data;
+          const ic = data.inspectionCall || {};
+          const detailsList = data.processInspectionDetails || [];
+          const mappings = data.processRmIcMappings || [];
+
+          prefilledData = {
+            // Common fields
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal || data.poData?.poDate || '',
+            po_description: '',
+            po_qty: call.quantity_offered || 0,
+            po_unit: '',
+            type_of_call: ic.typeOfCall || call.stage || 'Process',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+
+            // Process fields – derive RM IC numbers from mappings; fall back to
+            // detail rows when the mapping table is empty (older records)
+            process_rm_ic_numbers: (() => {
+              const fromMappings = (mappings || []).flatMap(m => (m.rmIcNumber ? m.rmIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+              if (fromMappings.length > 0) return [...new Set(fromMappings)];
+              // Fallback: collect unique rmIcNumber values from detail rows
+              const fromDetails = [...new Set(
+                (detailsList || []).flatMap(d => (d.rmIcNumber ? d.rmIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean)
+              )];
+              return fromDetails;
+            })(),
+            process_lot_heat_mapping: detailsList.map((d, idx) => ({
+              id: Date.now() + idx,
+              lotNumber: d.lotNumber || '',
+              heatNumber: d.heatNumber || '',
+              manufacturer: d.manufacturer || '',
+              manufacturerHeat: d.manufacturerHeat || `${d.manufacturer || ''} - ${d.heatNumber || ''}`,
+              compositeKey: `${d.heatNumber}|${d.manufacturer}`,
+              offeredQty: d.offeredQty || '',
+              totalAcceptedQtyRm: d.totalAcceptedQtyRm || '',
+              declaredLotSize: d.declaredLotSize || '',
+              tentativeStartDate: d.tentativeStartDate || ''
+            })),
+
+            // Raw Material and Final fields defaults
+            rm_heat_tc_mapping: [{
+              id: Date.now(), heatNumber: '', supplierName: '', compositeKey: '',
+              tcNumber: '', tcDate: '', manufacturer: '', invoiceNo: '', invoiceDate: '',
+              subPoNumber: '', subPoDate: '', subPoQty: '', subPoTotalValue: '',
+              tcQty: '', tcQtyRemaining: '', offeredQty: '', maxQty: '', unit: '',
+              isLoading: false, isLoadingChemical: false, chemicalAutoFetched: false,
+              chemicalReadOnly: false, chemical_carbon: '', chemical_manganese: '',
+              chemical_silicon: '', chemical_sulphur: '', chemical_phosphorus: ''
+            }],
+            rm_total_offered_qty_mt: 0,
+            rm_offered_qty_erc: 0,
+            final_rm_ic_numbers: [],
+            final_process_ic_numbers: [],
+            final_lots_data: [],
+            final_lot_numbers: [],
+            final_manufacturer_heat: '',
+            final_erc_qty: '',
+            final_total_qty: '',
+            final_hdpe_bags: '',
+            final_total_erc_qty: '',
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      } else if (call.stage === 'Final') {
+        const response = await inspectionCallService.getFinalICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const data = response.data;
+          const ic = data.inspectionCall || {};
+          const finalDetails = data.finalInspectionDetails || {};
+          const lotDetails = data.finalLotDetails || [];
+          const mappings = data.finalProcessMappings || [];
+
+          const rmIcList = finalDetails.rmIcNumber ? finalDetails.rmIcNumber.split(',').map(s => s.trim()).filter(Boolean) : [];
+          const processIcList = finalDetails.processIcNumber ? finalDetails.processIcNumber.split(',').map(s => s.trim()).filter(Boolean) : [];
+          const fromMappings = mappings.flatMap(m => (m.processIcNumber ? m.processIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+          const fromLots = lotDetails.flatMap(d => (d.processIcNumber ? d.processIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+          const allProcessIcs = [...new Set([...processIcList, ...fromMappings, ...fromLots])];
+
+          const lotNumbers = [...new Set(lotDetails.map(d => d.lotNumber).filter(Boolean))];
+
+          prefilledData = {
+            // Common fields
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal,
+            po_description: '',
+            po_qty: call.quantity_offered || 0,
+            po_unit: '',
+            type_of_call: ic.typeOfCall || call.stage || 'Final',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+
+            // Final fields
+            final_rm_ic_numbers: rmIcList,
+            final_process_ic_numbers: allProcessIcs,
+            final_lot_numbers: lotNumbers,
+            final_manufacturer_heat: lotDetails[0]?.manufacturerHeat || '',
+            final_erc_qty: finalDetails.totalOfferedQty || '',
+            final_total_qty: String(finalDetails.totalOfferedQty || ''),
+            final_hdpe_bags: lotDetails.reduce((sum, d) => sum + (d.noOfBags || 0), 0) || '',
+            final_lots_data: lotDetails.map(d => ({
+              lotNumber: d.lotNumber || '',
+              heatNo: d.heatNumber || '',
+              acceptedQtyProcess: 0,
+              offeredEarlier: 0,
+              futureBalance: 0,
+              offeredQty: d.offeredQty || '',
+              noOfBags: d.noOfBags || ''
+            })),
+
+            // Raw Material and Process fields defaults
+            rm_heat_tc_mapping: [{
+              id: Date.now(), heatNumber: '', supplierName: '', compositeKey: '',
+              tcNumber: '', tcDate: '', manufacturer: '', invoiceNo: '', invoiceDate: '',
+              subPoNumber: '', subPoDate: '', subPoQty: '', subPoTotalValue: '',
+              tcQty: '', tcQtyRemaining: '', offeredQty: '', maxQty: '', unit: '',
+              isLoading: false, isLoadingChemical: false, chemicalAutoFetched: false,
+              chemicalReadOnly: false, chemical_carbon: '', chemical_manganese: '',
+              chemical_silicon: '', chemical_sulphur: '', chemical_phosphorus: ''
+            }],
+            rm_total_offered_qty_mt: 0,
+            rm_offered_qty_erc: 0,
+            process_rm_ic_numbers: [],
+            process_lot_heat_mapping: [{
+              id: Date.now(),
+              lotNumber: '', heatNumber: '', manufacturer: '',
+              manufacturerHeat: '', offeredQty: '', totalAcceptedQtyRm: '',
+              declaredLotSize: '', tentativeStartDate: ''
+            }],
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      }
+
+      // Build a minimal PO & item context for the form
+      const poContext = {
+        po_no: call.po_no || '',
+        zone_name: call.rlyShortName || 'N/A',
+        po_date: poDateVal,
+        description: matchingPO?.description || '',
+        quantity: call.quantity_offered || 0,
+        unit: matchingPO?.unit || ''
+      };
+      const itemContext = {
+        po_serial_no: call.poSerialNo || '',
+        item_qty: call.quantity_offered || 0,
+        item_unit: '',
+        qty_already_inspected_rm: 0,
+        qty_already_inspected_process: 0,
+        qty_already_inspected_final: 0,
+        ...prefilledData
+      };
+
+      setModifyingCall(call);
+      setIsModifyMode(true);
+      setSelectedPOItem({ po: poContext, item: itemContext, subPO: null });
+      setIsInspectionModalOpen(true);
+    } catch (error) {
+      console.error('Error fetching IC details for modify:', error);
+      showNotification(`Failed to load call details: ${error.message}`, 'error');
+    }
+  };
+
+  const handleViewCallDetails = async (call) => {
+    // Fetch full IC details to view the form
+    showNotification(`Fetching details for Call: ${call.call_no}...`, 'info');
+    try {
+      let prefilledData = null;
+      const matchingPO = findMatchingPO(call.po_no || call.poNo);
+      const poDateVal = matchingPO ? matchingPO.po_date : '';
+
+      if (call.stage === 'Raw Material') {
+        const response = await inspectionCallService.getICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const ic = response.data;
+          const rmDetails = ic.rmInspectionDetails || {};
+          const heatQuantities = ic.rmHeatQuantities || rmDetails.rmHeatQuantities || [];
+
+          // Map backend IC DTO fields back to form fields
+          prefilledData = {
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal,
+            po_description: rmDetails.itemDescription || '',
+            po_qty: rmDetails.itemQuantity || 0,
+            po_unit: rmDetails.unitOfMeasurement || '',
+            type_of_call: ic.typeOfCall || call.stage || 'Raw Material',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+            rm_heat_tc_mapping: (heatQuantities && heatQuantities.length > 0)
+              ? heatQuantities.map((h, idx) => {
+                const chem = h.chemicalAnalyses?.[0] || {};
+                return {
+                  id: Date.now() + idx,
+                  heatNumber: h.heatNumber || '',
+                  supplierName: h.manufacturer || '',
+                  compositeKey: `${h.heatNumber}|${h.manufacturer}`,
+                  tcNumber: h.tcNumber || '',
+                  tcDate: h.tcDate || '',
+                  manufacturer: h.manufacturer || '',
+                  invoiceNo: rmDetails.invoiceNumber || '',
+                  invoiceDate: rmDetails.invoiceDate || '',
+                  subPoNumber: rmDetails.subPoNumber || '',
+                  subPoDate: rmDetails.subPoDate || '',
+                  subPoQty: rmDetails.subPoQty ? `${rmDetails.subPoQty}` : '',
+                  subPoTotalValue: '',
+                  tcQty: h.tcQuantity ? `${h.tcQuantity}` : '',
+                  tcQtyRemaining: h.qtyLeft && h.qtyLeft !== 'null' ? `${h.qtyLeft}` : '',
+                  offeredQty: h.offeredQty || '',
+                  maxQty: h.qtyLeft && h.qtyLeft !== 'null' ? h.qtyLeft : '',
+                  unit: rmDetails.unitOfMeasurement || '',
+                  isLoading: false,
+                  isLoadingChemical: false,
+                  chemicalAutoFetched: !!h.chemicalAnalyses?.length,
+                  chemicalReadOnly: false,
+                  chemical_carbon: chem.carbon || '',
+                  chemical_manganese: chem.manganese || '',
+                  chemical_silicon: chem.silicon || '',
+                  chemical_sulphur: chem.sulphur || '',
+                  chemical_phosphorus: chem.phosphorus || ''
+                };
+              })
+              : [{
+                id: Date.now(),
+                heatNumber: rmDetails.heatNumbers || '',
+                supplierName: rmDetails.manufacturer || '',
+                compositeKey: `${rmDetails.heatNumbers}|${rmDetails.manufacturer}`,
+                tcNumber: rmDetails.tcNumber || '',
+                tcDate: rmDetails.tcDate || '',
+                manufacturer: rmDetails.manufacturer || '',
+                invoiceNo: rmDetails.invoiceNumber || '',
+                invoiceDate: rmDetails.invoiceDate || '',
+                subPoNumber: rmDetails.subPoNumber || '',
+                subPoDate: rmDetails.subPoDate || '',
+                subPoQty: rmDetails.subPoQty ? `${rmDetails.subPoQty}` : '',
+                subPoTotalValue: '',
+                tcQty: rmDetails.tcQuantity ? `${rmDetails.tcQuantity}` : '',
+                tcQtyRemaining: '',
+                offeredQty: rmDetails.totalOfferedQtyMt || '',
+                maxQty: '',
+                unit: rmDetails.unitOfMeasurement || '',
+                isLoading: false,
+                isLoadingChemical: false,
+                chemicalAutoFetched: false,
+                chemicalReadOnly: false,
+                chemical_carbon: '',
+                chemical_manganese: '',
+                chemical_silicon: '',
+                chemical_sulphur: '',
+                chemical_phosphorus: ''
+              }],
+            rm_total_offered_qty_mt: rmDetails.totalOfferedQtyMt || 0,
+            rm_offered_qty_erc: rmDetails.offeredQtyErc || 0,
+            process_rm_ic_numbers: [],
+            process_book_set_nos: [],
+            process_lot_heat_mapping: [{
+              id: Date.now(),
+              lotNumber: '', heatNumber: '', manufacturer: '',
+              manufacturerHeat: '', offeredQty: '', totalAcceptedQtyRm: '',
+              declaredLotSize: '', tentativeStartDate: ''
+            }],
+            final_rm_ic_numbers: [],
+            final_process_ic_numbers: [],
+            final_lots_data: [],
+            final_lot_numbers: [],
+            final_manufacturer_heat: '',
+            final_erc_qty: '',
+            final_total_qty: '',
+            final_hdpe_bags: '',
+            final_total_erc_qty: '',
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      } else if (call.stage === 'Process') {
+        const response = await inspectionCallService.getProcessICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const data = response.data;
+          const ic = data.inspectionCall || {};
+          const detailsList = data.processInspectionDetails || [];
+          const mappings = data.processRmIcMappings || [];
+
+          prefilledData = {
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal || data.poData?.poDate || '',
+            po_description: '',
+            po_qty: call.quantity_offered || 0,
+            po_unit: '',
+            type_of_call: ic.typeOfCall || call.stage || 'Process',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+            process_rm_ic_numbers: (() => {
+              const fromMappings = (mappings || []).flatMap(m => (m.rmIcNumber ? m.rmIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+              if (fromMappings.length > 0) return [...new Set(fromMappings)];
+              const fromDetails = [...new Set(
+                (detailsList || []).flatMap(d => (d.rmIcNumber ? d.rmIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean)
+              )];
+              return fromDetails;
+            })(),
+            process_lot_heat_mapping: detailsList.map((d, idx) => ({
+              id: Date.now() + idx,
+              lotNumber: d.lotNumber || '',
+              heatNumber: d.heatNumber || '',
+              manufacturer: d.manufacturer || '',
+              manufacturerHeat: d.manufacturerHeat || `${d.manufacturer || ''} - ${d.heatNumber || ''}`,
+              compositeKey: `${d.heatNumber}|${d.manufacturer}`,
+              offeredQty: d.offeredQty || '',
+              totalAcceptedQtyRm: d.totalAcceptedQtyRm || '',
+              declaredLotSize: d.declaredLotSize || '',
+              tentativeStartDate: d.tentativeStartDate || ''
+            })),
+            rm_heat_tc_mapping: [{
+              id: Date.now(), heatNumber: '', supplierName: '', compositeKey: '',
+              tcNumber: '', tcDate: '', manufacturer: '', invoiceNo: '', invoiceDate: '',
+              subPoNumber: '', subPoDate: '', subPoQty: '', subPoTotalValue: '',
+              tcQty: '', tcQtyRemaining: '', offeredQty: '', maxQty: '', unit: '',
+              isLoading: false, isLoadingChemical: false, chemicalAutoFetched: false,
+              chemicalReadOnly: false, chemical_carbon: '', chemical_manganese: '',
+              chemical_silicon: '', chemical_sulphur: '', chemical_phosphorus: ''
+            }],
+            rm_total_offered_qty_mt: 0,
+            rm_offered_qty_erc: 0,
+            final_rm_ic_numbers: [],
+            final_process_ic_numbers: [],
+            final_lots_data: [],
+            final_lot_numbers: [],
+            final_manufacturer_heat: '',
+            final_erc_qty: '',
+            final_total_qty: '',
+            final_hdpe_bags: '',
+            final_total_erc_qty: '',
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      } else if (call.stage === 'Final') {
+        const response = await inspectionCallService.getFinalICDetailsByNumber(call.call_no);
+        if (response && response.data) {
+          const data = response.data;
+          const ic = data.inspectionCall || {};
+          const finalDetails = data.finalInspectionDetails || {};
+          const lotDetails = data.finalLotDetails || [];
+          const mappings = data.finalProcessMappings || [];
+
+          const rmIcList = finalDetails.rmIcNumber ? finalDetails.rmIcNumber.split(',').map(s => s.trim()).filter(Boolean) : [];
+          const processIcList = finalDetails.processIcNumber ? finalDetails.processIcNumber.split(',').map(s => s.trim()).filter(Boolean) : [];
+          const fromMappings = mappings.flatMap(m => (m.processIcNumber ? m.processIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+          const fromLots = lotDetails.flatMap(d => (d.processIcNumber ? d.processIcNumber.split(',').map(s => s.trim()) : [])).filter(Boolean);
+          const allProcessIcs = [...new Set([...processIcList, ...fromMappings, ...fromLots])];
+
+          const lotNumbers = [...new Set(lotDetails.map(d => d.lotNumber).filter(Boolean))];
+
+          prefilledData = {
+            po_no: ic.poNo || call.po_no || '',
+            po_serial_no: ic.poSerialNo || call.poSerialNo || '',
+            po_date: poDateVal,
+            po_description: '',
+            po_qty: call.quantity_offered || 0,
+            po_unit: '',
+            type_of_call: ic.typeOfCall || call.stage || 'Final',
+            type_of_erc: ic.ercType || '',
+            desired_inspection_date: ic.desiredInspectionDate || '',
+            company_id: ic.companyId ? String(ic.companyId) : '',
+            company_name: ic.companyName || '',
+            unit_id: ic.unitId ? String(ic.unitId) : '',
+            unit_name: ic.unitName || '',
+            unit_address: ic.unitAddress || '',
+            remarks: ic.remarks || '',
+            placeOfInspection: ic.placeOfInspection || '',
+            final_rm_ic_numbers: rmIcList,
+            final_process_ic_numbers: allProcessIcs,
+            final_lot_numbers: lotNumbers,
+            final_manufacturer_heat: lotDetails[0]?.manufacturerHeat || '',
+            final_erc_qty: finalDetails.totalOfferedQty || '',
+            final_total_qty: String(finalDetails.totalOfferedQty || ''),
+            final_hdpe_bags: lotDetails.reduce((sum, d) => sum + (d.noOfBags || 0), 0) || '',
+            final_lots_data: lotDetails.map(d => ({
+              lotNumber: d.lotNumber || '',
+              heatNo: d.heatNumber || '',
+              acceptedQtyProcess: 0,
+              offeredEarlier: 0,
+              futureBalance: 0,
+              offeredQty: d.offeredQty || '',
+              noOfBags: d.noOfBags || ''
+            })),
+            rm_heat_tc_mapping: [{
+              id: Date.now(), heatNumber: '', supplierName: '', compositeKey: '',
+              tcNumber: '', tcDate: '', manufacturer: '', invoiceNo: '', invoiceDate: '',
+              subPoNumber: '', subPoDate: '', subPoQty: '', subPoTotalValue: '',
+              tcQty: '', tcQtyRemaining: '', offeredQty: '', maxQty: '', unit: '',
+              isLoading: false, isLoadingChemical: false, chemicalAutoFetched: false,
+              chemicalReadOnly: false, chemical_carbon: '', chemical_manganese: '',
+              chemical_silicon: '', chemical_sulphur: '', chemical_phosphorus: ''
+            }],
+            rm_total_offered_qty_mt: 0,
+            rm_offered_qty_erc: 0,
+            process_rm_ic_numbers: [],
+            process_lot_heat_mapping: [{
+              id: Date.now(),
+              lotNumber: '', heatNumber: '', manufacturer: '',
+              manufacturerHeat: '', offeredQty: '', totalAcceptedQtyRm: '',
+              declaredLotSize: '', tentativeStartDate: ''
+            }],
+            qty_already_inspected_rm: 0,
+            qty_already_inspected_process: 0,
+            qty_already_inspected_final: 0,
+            zone_name: call.rlyShortName || '',
+            amendment_no: '',
+            amendment_date: '',
+            vendor_contact_name: '',
+            vendor_contact_phone: ''
+          };
+        }
+      }
+
+      // Build a minimal PO & item context for the form
+      const poContext = {
+        po_no: call.po_no || '',
+        zone_name: call.rlyShortName || 'N/A',
+        po_date: poDateVal,
+        description: matchingPO?.description || '',
+        quantity: call.quantity_offered || 0,
+        unit: matchingPO?.unit || ''
+      };
+      const itemContext = {
+        po_serial_no: call.poSerialNo || '',
+        item_qty: call.quantity_offered || 0,
+        item_unit: '',
+        qty_already_inspected_rm: 0,
+        qty_already_inspected_process: 0,
+        qty_already_inspected_final: 0,
+        ...prefilledData
+      };
+
+      setModifyingCall(call);
+      setIsModifyMode(false);
+      setIsViewOnlyMode(true);
+      setSelectedPOItem({ po: poContext, item: itemContext, subPO: null });
+      setIsInspectionModalOpen(true);
+    } catch (error) {
+      console.error('Error fetching IC details for view:', error);
+      showNotification(`Failed to load call details: ${error.message}`, 'error');
+    }
   };
 
   const handleWithdrawCall = (call) => {
-    const confirmed = window.confirm(`Are you sure you want to withdraw Inspection Call ${call.call_no}?`);
-    if (confirmed) {
-      alert(`Call ${call.call_no} has been withdrawn.`);
-      // In real implementation, call an API to withdraw the call
-      // inspectionCallService.withdrawCall(call.id).then(() => fetchRequestedCalls());
+    setSelectedCallForWithdraw(call);
+    setWithdrawRemarks('');
+    setIsWithdrawModalOpen(true);
+  };
+
+  const handleCloseWithdrawModal = () => {
+    setIsWithdrawModalOpen(false);
+    setSelectedCallForWithdraw(null);
+    setWithdrawRemarks('');
+    setWithdrawing(false);
+  };
+
+  const handleWithdrawSubmit = async () => {
+    if (!withdrawRemarks.trim()) {
+      showNotification('Withdrawal remarks are mandatory.', 'error');
+      return;
+    }
+
+    setWithdrawing(true);
+    try {
+      if (!selectedCallForWithdraw.workflowTransitionId) {
+        console.error('Missing workflowTransitionId for call:', selectedCallForWithdraw);
+        showNotification('Internal Error: Could not find the workflow transition ID for this call.', 'error');
+        setWithdrawing(false);
+        return;
+      }
+
+      await inspectionCallService.withdrawCall({
+        workflowTransitionId: selectedCallForWithdraw.workflowTransitionId,
+        requestId: selectedCallForWithdraw.call_no,
+        remarks: withdrawRemarks,
+        actionBy: user.userId
+      });
+
+      showNotification(`Inspection Call ${selectedCallForWithdraw.call_no} has been withdrawn successfully.`, 'success');
+      handleCloseWithdrawModal();
+
+      // Delay reload to allow notification to be seen
+      setTimeout(() => {
+        window.location.reload();
+      }, 2000);
+    } catch (error) {
+      console.error('Error withdrawing call:', error);
+      showNotification(`An error occurred while withdrawing the call: ${error.message}`, 'error');
+    } finally {
+      setWithdrawing(false);
     }
   };
 
   // Column definitions for DataTable
 
   const poColumns = [
-    { key: 'po_no', label: 'PO No.' },
+    {
+      key: 'po_no',
+      label: 'PO No.',
+      width: '150px',
+      render: (value, po) => {
+        if (po.pdfPath) {
+          return (
+            <button
+              onClick={() => {
+                setViewingPdfUrl(po.pdfPath);
+                setViewingPo(po);
+              }}
+              style={{
+                background: 'none',
+                border: 'none',
+                color: '#2563eb',
+                textDecoration: 'underline',
+                cursor: 'pointer',
+                padding: 0,
+                font: 'inherit',
+                textAlign: 'left',
+                fontWeight: '600'
+              }}
+            >
+              {value}
+            </button>
+          );
+        }
+        return value;
+      }
+    },
     {
       key: 'po_date',
       label: 'PO Date',
+      width: '120px',
       render: (value) => formatDate(value)
     },
-    { key: 'zone_name', label: 'Zone Name' },
-    { key: 'description', label: 'Vendor Name' },
-    { key: 'quantity', label: 'Qty' },
-    { key: 'unit', label: 'Unit' },
+    { key: 'zone_name', label: 'Zone Name', width: '120px' },
+    // { key: 'description', label: 'Vendor Name', width: '220px' },
+    { key: 'quantity', label: 'Qty', width: '100px' },
+    { key: 'unit', label: 'Unit', width: '80px' },
     // { key: 'location', label: 'Location' },
     {
-      key: 'status',
-      label: 'Status',
-      render: (value) => <StatusBadge status={value} />
+      key: 'case_no',
+      label: 'Case No.',
+      width: '130px',
+      render: (value) => <span style={{ fontWeight: '600', color: '#374151' }}>{value || 'N/A'}</span>
     }
   ];
 
   const requestedColumns = [
-    { key: 'call_no', label: 'Call No.' },
+    {
+      key: 'call_no',
+      label: 'Call Details',
+      width: '140px',
+      render: (val, row) => (
+        <div>
+          <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '13.5px' }}>{val || row.call_no || row.callNo || '-'}</div>
+          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+            {formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}
+          </div>
+        </div>
+      )
+    },
     {
       key: 'poCombined',
-      label: 'PO/ Sr. No.',
-      render: (_, row) => `${row.rlyShortName} / ${row.po_no} / ${row.poSerialNo}`
+      label: 'PO Refrence',
+      width: '190px',
+      render: (_, row) => `${row.rlyShortName || ''} / ${row.po_no || ''} / ${cleanSerialNo(row.poSerialNo)}`
     },
     {
       key: 'inspectionDetail',
       label: 'Detail of Inspection Call',
+      width: '210px',
       render: (_, row) => {
         let details = `${row.ercType || ''} (${row.stage})`;
-        if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} Heats`;
+        if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
         if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
         if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
         return details;
       }
     },
-    { key: 'ieName', label: 'IE Assigned' },
-    {
-      key: 'call_date',
-      label: 'Desired Date of Call',
-      render: (value) => formatDate(value)
-    },
     {
       key: 'quantity_offered',
-      label: 'Qty Offered',
-      render: (val, row) => `${val} ${row.uom || ''}`
+      label: 'Offered Qunatity',
+      width: '120px',
+      render: (val, row) => {
+        const uom = (!row.uom || row.uom === 'N/A') ? 'Nos.' : row.uom;
+        return `${val} ${uom}`.trim();
+      }
     },
-    { key: 'unitName', label: 'Unit Name' },
+    {
+      key: 'ieAssigned',
+      label: 'IE Assigned & mobile Number',
+      width: '190px',
+      render: (_, row) => {
+        const ieName = row.ieName || row.assignedIe || row.inspector_name;
+        const hasIe = ieName && ieName !== 'Not Assigned' && ieName !== 'N/A' && ieName !== '-';
+        const iePhone = getIeContact(ieName || row.assigned_to_user || row.process_ie_user_id, row.ieContactNo || row.ieMobile || row.iePhone);
+        return hasIe ? (
+          <div>
+            <div style={{ fontWeight: 700, color: '#15803d', fontSize: '13px' }}>{ieName}</div>
+            {iePhone ? (
+              <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px', fontWeight: 600 }}>{iePhone}</div>
+            ) : null}
+          </div>
+        ) : (
+          <span style={{ fontSize: '12px', color: '#94a3b8' }}>Not Assigned</span>
+        );
+      }
+    },
     {
       key: 'status',
       label: 'Status',
-      render: (val, row) => (
-        <div>
-          <StatusBadge status={val} />
-          {val === 'SCHEDULED' && row.scheduledDate && (
-            <div style={{ fontSize: '11px', marginTop: '4px', color: '#666' }}>
-              Scheduled: {formatDate(row.scheduledDate)}
-            </div>
-          )}
-        </div>
-      )
+      width: '160px',
+      render: (val, row) => {
+        const { mainStatus, combinedText } = getDetailedStatus(val, row?.callNo || row?.call_no || row?.icNumber, row);
+        const isScheduled = (val === 'SCHEDULED' || (combinedText && combinedText.includes('Scheduled')) || row?.scheduledDate);
+        return (
+          <div>
+            <StatusBadge status={mainStatus} text={combinedText} />
+            {isScheduled && row?.scheduledDate && (
+              <div style={{ fontSize: '11px', marginTop: '4px', color: '#666' }}>
+                Scheduled: {formatDate(row.scheduledDate)}
+              </div>
+            )}
+          </div>
+        );
+      }
     },
     {
       key: 'actions',
       label: 'Action',
-      render: (_, row) => {
-        // Statuses that require workflow approval for modify/withdraw
-        const workflowRequiredStatuses = [
-          'Call assigned to IE',
-          'Call Scheduled by IE',
-          'Under Inspection',
-          'Call Withheld',
-          'Inspection Completed & Pending for IC Issuance'
-        ];
-
-        const needsWorkflow = workflowRequiredStatuses.includes(row.status);
-
-        return (
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'nowrap', whiteSpace: 'nowrap' }}>
-            <button
-              className="master-action-btn master-action-edit"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (needsWorkflow) {
-                  alert(`⚠️ Workflow Required\n\nModifying call ${row.call_no} with status "${row.status}" requires workflow approval.\n\nThe modification request will be sent for approval.`);
-                }
-                handleModifyCall(row);
-              }}
-              title={needsWorkflow ? "Modify Call (Requires Workflow Approval)" : "Modify Call"}
-              style={{
-                width: 'auto',
-                minWidth: '75px',
-                padding: '6px 12px',
-                fontSize: '13px',
-                backgroundColor: '#dbeafe',
-                borderColor: '#3b82f6',
-                color: '#1e40af',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              Modify
-            </button>
-            <button
-              className="master-action-btn master-action-delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (needsWorkflow) {
-                  alert(`⚠️ Workflow Required\n\nWithdrawing call ${row.call_no} with status "${row.status}" requires workflow approval.\n\nThe withdrawal request will be sent for approval.`);
-                }
-                handleWithdrawCall(row);
-              }}
-              title={needsWorkflow ? "Withdraw Call (Requires Workflow Approval)" : "Withdraw Call"}
-              style={{
-                width: 'auto',
-                minWidth: '85px',
-                padding: '6px 12px',
-                fontSize: '13px',
-                whiteSpace: 'nowrap'
-              }}
-            >
-              Withdraw
-            </button>
-          </div>
-        );
-      }
+      width: '130px',
+      render: (_, row) => (
+        <button
+          className="master-action-btn master-action-view"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedCallForActions(row);
+            setIsActionsModalOpen(true);
+          }}
+          title="View Actions"
+          style={{
+            width: 'auto',
+            minWidth: '105px',
+            padding: '6px 12px',
+            fontSize: '13px',
+            whiteSpace: 'nowrap',
+            backgroundColor: '#3b82f6',
+            borderColor: '#2563eb',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontWeight: '500',
+            borderRadius: '6px'
+          }}
+        >
+          View Actions
+        </button>
+      )
     }
   ];
 
   const completedColumns = [
-    { key: 'call_no', label: 'Call No.' },
-    { key: 'po_no', label: 'PO No.' },
-    { key: 'item_name', label: 'Item Name' },
-    { key: 'stage', label: 'Stage' },
     {
-      key: 'completion_date',
-      label: 'Completion Date',
-      render: (value) => formatDate(value)
+      key: 'call_no',
+      label: 'Call Details',
+      width: '160px',
+      render: (val, row) => (
+        <div>
+          <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '13.5px' }}>{val || row.call_no || row.callNo || '-'}</div>
+          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+            {formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}
+          </div>
+        </div>
+      )
     },
-    { key: 'quantity_offered', label: 'Qty Offered' },
-    { key: 'quantity_accepted', label: 'Qty Accepted' },
+    {
+      key: 'poCombined',
+      label: 'PO Reference',
+      width: '190px',
+      render: (_, row) => (
+        <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>
+          {`${row.rlyShortName || ''} / ${row.po_no || ''} / ${cleanSerialNo(row.poSerialNo)}`}
+        </div>
+      )
+    },
+    {
+      key: 'item_name',
+      label: 'Item Details',
+      width: '190px',
+      render: (val, row) => {
+        let details = `${row.ercType || ''} (${row.stage || ''})`.trim();
+        if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
+        if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
+        if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
+        return (
+          <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>
+            {details && details !== '()' ? details : (row.item_name || row.itemName || row.ercType || 'N/A')}
+          </div>
+        );
+      }
+    },
+    {
+      key: 'quantity_accepted',
+      label: 'Quantity Accepted',
+      width: '140px',
+      render: (val, row) => {
+        const uom = (!row.uom || row.uom === 'N/A') ? 'Nos.' : row.uom;
+        const acceptedVal = row.status?.toUpperCase()?.includes('WITHDRAW') ? 0 : (val != null ? val : (row.acceptedQty != null ? row.acceptedQty : 0));
+        return (
+          <div style={{ fontWeight: 800, color: '#15803d', fontSize: '13px' }}>
+            {Number(acceptedVal).toLocaleString()} {uom}
+          </div>
+        );
+      }
+    },
+    {
+      key: 'ic_details',
+      label: 'IC Number & IC Date',
+      width: '180px',
+      render: (_, row) => {
+        const isWithdrawnOrRejected = (row.workflowStatus || row.status || '').toUpperCase().includes('WITHDRAW') || (row.workflowStatus || row.status || '').toUpperCase().includes('REJECT') || (row.workflowStatus || row.status || '').toUpperCase().includes('CANCEL');
+        if (isWithdrawnOrRejected) {
+          return <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: 600 }}>-</span>;
+        }
+        const isIbsOrComplete = (row.workflowStatus || row.status || '').toUpperCase().includes('IBS') || (row.workflowStatus || row.status || '').toUpperCase().includes('COMPLET');
+        const icNum = (isIbsOrComplete || row.certificateNo || row.certificate_no || row.icNo)
+          ? (row.certificateNo || row.certificate_no || row.icNo || (isIbsOrComplete && (row.call_no || row.ic_number) ? `N/${row.call_no || row.ic_number}/ARV` : null))
+          : null;
+        const icDt = row.certificateDate || row.certificate_date || row.icDate || (icNum ? (row.completion_date || row.desiredInspectionDate || row.createdAt) : null);
+        return icNum ? (
+          <div>
+            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>{icNum}</div>
+            {icDt && (
+              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                {formatDate(icDt)}
+              </div>
+            )}
+          </div>
+        ) : (
+          <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: 600 }}>-</span>
+        );
+      }
+    },
     {
       key: 'status',
       label: 'Status',
-      render: (value) => <StatusBadge status={value} />
+      width: '160px',
+      render: (value, row) => {
+        const { mainStatus, combinedText } = getDetailedStatus(value, row?.callNo || row?.call_no || row?.icNumber, row);
+        return <StatusBadge status={mainStatus} text={combinedText} />;
+      }
     },
-    { key: 'ic_number', label: 'IC No.' }
+    {
+      key: 'actions',
+      label: 'Action',
+      width: '130px',
+      render: (_, row) => (
+        <button
+          className="master-action-btn master-action-view"
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelectedCompletedCallForActions(row);
+            setIsCompletedActionsModalOpen(true);
+          }}
+          title="View Actions"
+          style={{
+            width: 'auto',
+            minWidth: '105px',
+            padding: '6px 12px',
+            fontSize: '13px',
+            whiteSpace: 'nowrap',
+            backgroundColor: '#3b82f6',
+            borderColor: '#2563eb',
+            color: '#ffffff',
+            cursor: 'pointer',
+            fontWeight: '500',
+            borderRadius: '6px'
+          }}
+        >
+          View Actions
+        </button>
+      )
+    }
   ];
 
   // Sort and filter PO Assigned list
@@ -1808,11 +4007,18 @@ const VendorDashboardPage = ({ onBack }) => {
     // Apply search filter
     if (poAssignedSearchTerm) {
       const searchLower = poAssignedSearchTerm.toLowerCase();
-      result = result.filter(po =>
-        Object.values(po).some(val =>
+      result = result.filter(po => {
+        const matchesDirect = Object.values(po).some(val =>
           String(val).toLowerCase().includes(searchLower)
-        )
-      );
+        );
+        if (matchesDirect) return true;
+        const items = po.items || po.poItem || po.srItems || [];
+        return items.some(item =>
+          Object.values(item).some(val =>
+            String(val).toLowerCase().includes(searchLower)
+          )
+        );
+      });
     }
 
     // Apply sorting
@@ -1842,16 +4048,17 @@ const VendorDashboardPage = ({ onBack }) => {
 
     // Apply search filter
     if (requestedCallsSearchTerm) {
-      const searchLower = requestedCallsSearchTerm.toLowerCase();
+      const searchLower = requestedCallsSearchTerm.toLowerCase().replace(/[\s-]/g, '');
       result = result.filter(call => {
         return (
-          (call.call_no && call.call_no.toLowerCase().includes(searchLower)) ||
-          (call.po_no && call.po_no.toLowerCase().includes(searchLower)) ||
-          (call.item_name && call.item_name.toLowerCase().includes(searchLower)) ||
-          (call.stage && call.stage.toLowerCase().includes(searchLower)) ||
-          (call.quantity_offered && String(call.quantity_offered).toLowerCase().includes(searchLower)) ||
-          (call.location && call.location.toLowerCase().includes(searchLower)) ||
-          (call.status && call.status.toLowerCase().includes(searchLower))
+          (call.call_no && call.call_no.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.po_no && call.po_no.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.item_name && call.item_name.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.stage && call.stage.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.ercType && call.ercType.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.quantity_offered && String(call.quantity_offered).toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.location && call.location.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.status && call.status.toLowerCase().replace(/_/g, ' ').replace(/[\s-]/g, '').includes(searchLower))
         );
       });
     }
@@ -1877,6 +4084,52 @@ const VendorDashboardPage = ({ onBack }) => {
     return filteredAndSortedRequestedCalls.slice(startIndex, startIndex + requestedCallsPageSize);
   }, [filteredAndSortedRequestedCalls, requestedCallsCurrentPage, requestedCallsPageSize]);
 
+  // Filter, sort, and paginate completed calls
+  const filteredAndSortedCompletedCalls = useMemo(() => {
+    let result = [...completedCalls];
+
+    // Apply search filter
+    if (completedCallsSearchTerm) {
+      const searchLower = completedCallsSearchTerm.toLowerCase().replace(/[\s-]/g, '');
+      result = result.filter(call => {
+        return (
+          (call.call_no && call.call_no.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.po_no && call.po_no.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.item_name && call.item_name.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.stage && call.stage.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.ercType && call.ercType.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.quantity_offered && String(call.quantity_offered).toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.status && call.status.toLowerCase().replace(/_/g, ' ').replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.workflowStatus && call.workflowStatus.toLowerCase().replace(/_/g, ' ').replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.ic_number && call.ic_number.toLowerCase().replace(/[\s-]/g, '').includes(searchLower)) ||
+          (call.completion_date && call.completion_date.toLowerCase().replace(/[\s-]/g, '').includes(searchLower))
+        );
+      });
+    }
+
+    // Apply sorting
+    if (completedCallsSortColumn) {
+      result.sort((a, b) => {
+        const aVal = a[completedCallsSortColumn];
+        const bVal = b[completedCallsSortColumn];
+
+        if (aVal < bVal) return completedCallsSortDirection === 'asc' ? -1 : 1;
+        if (aVal > bVal) return completedCallsSortDirection === 'asc' ? 1 : -1;
+        return 0;
+      });
+    }
+
+    return result;
+  }, [completedCalls, completedCallsSearchTerm, completedCallsSortColumn, completedCallsSortDirection]);
+
+  const completedCallsTotalPages = Math.ceil(filteredAndSortedCompletedCalls.length / completedCallsPageSize);
+
+  // Paginate the filtered and sorted completed calls
+  const paginatedCompletedCalls = useMemo(() => {
+    const startIndex = (completedCallsCurrentPage - 1) * completedCallsPageSize;
+    return filteredAndSortedCompletedCalls.slice(startIndex, startIndex + completedCallsPageSize);
+  }, [filteredAndSortedCompletedCalls, completedCallsCurrentPage, completedCallsPageSize]);
+
   // Handle sorting for PO Assigned
   const handlePOAssignedSort = (columnKey) => {
     if (poAssignedSortColumn === columnKey) {
@@ -1889,7 +4142,26 @@ const VendorDashboardPage = ({ onBack }) => {
     setPoAssignedCurrentPage(1);
   };
 
-  const requestedCallsTotalPages = Math.ceil(filteredAndSortedRequestedCalls.length / requestedCallsPageSize);
+  const requestedCallsTotalPages = Math.ceil(filteredAndSortedRequestedCalls.length / requestedCallsPageSize) || 1;
+
+  useEffect(() => {
+    if (requestedCallsCurrentPage > requestedCallsTotalPages && requestedCallsTotalPages > 0) {
+      setRequestedCallsCurrentPage(1);
+    }
+  }, [requestedCallsCurrentPage, requestedCallsTotalPages]);
+
+  useEffect(() => {
+    if (completedCallsCurrentPage > completedCallsTotalPages && completedCallsTotalPages > 0) {
+      setCompletedCallsCurrentPage(1);
+    }
+  }, [completedCallsCurrentPage, completedCallsTotalPages]);
+
+  useEffect(() => {
+    const poAssignedTotalPages = Math.ceil(sortedPOAssigned.length / poAssignedPageSize) || 1;
+    if (poAssignedCurrentPage > poAssignedTotalPages && poAssignedTotalPages > 0) {
+      setPoAssignedCurrentPage(1);
+    }
+  }, [poAssignedCurrentPage, sortedPOAssigned.length, poAssignedPageSize]);
 
   // Handle sorting for requested calls
   const handleRequestedCallsSort = (columnKey) => {
@@ -1929,7 +4201,7 @@ const VendorDashboardPage = ({ onBack }) => {
   const getSortedPOItems = (poId, items) => {
     if (!items || items.length === 0) return items;
 
-    const sortColumn = poItemsSortColumn[poId];
+    const sortColumn = poItemsSortColumn[poId] || 'po_serial_no';
     const sortDirection = poItemsSortDirection[poId] || 'asc';
 
     if (!sortColumn) return items;
@@ -1946,20 +4218,21 @@ const VendorDashboardPage = ({ onBack }) => {
     return sortedItems;
   };
 
-  // Updated column definitions with expiry highlighting
-  const calibrationInstrumentColumns = [
-    { key: 'instrument_name', label: 'Instrument / Machine Name' },
-    { key: 'capacity_range', label: 'Capacity / Range' },
-    { key: 'serial_number', label: 'Serial No.' },
+  // Unified column definitions for single merged card
+  const unifiedCalibrationColumns = [
+    { key: 'category', label: 'Category' },
+    { key: 'instrument_name', label: 'Name of Document / Instrument / Gauge' },
+    { key: 'capacity_range', label: 'Capacity / Product' },
+    { key: 'serial_number', label: 'Serial / Doc No.' },
     { key: 'calibration_certificate_no', label: 'Certificate No.' },
     {
       key: 'calibration_date',
-      label: 'Calibration Date',
+      label: 'Calibration / Issue Date',
       render: (value) => formatDate(value)
     },
     {
       key: 'calibration_due_date',
-      label: 'Due Date',
+      label: 'Due / Expiry Date',
       render: (value, row) => {
         const daysLeft = getDaysUntilExpiry(value);
         const status = getCalibrationStatus(value, row.notification_days || 30);
@@ -1972,7 +4245,7 @@ const VendorDashboardPage = ({ onBack }) => {
         );
       }
     },
-    { key: 'certifying_lab_name', label: 'Certifying Lab' },
+    { key: 'certifying_lab_name', label: 'Certifying Lab / Authority' },
     { key: 'accreditation_agency', label: 'Agency' },
     {
       key: 'calibration_status',
@@ -1981,92 +4254,39 @@ const VendorDashboardPage = ({ onBack }) => {
         const computedStatus = getCalibrationStatus(row.calibration_due_date, row.notification_days || 30);
         return <StatusBadge status={computedStatus} />;
       }
+    },
+    {
+      key: 'actions',
+      label: 'Action',
+      width: '180px',
+      render: (_, row) => (
+        <div className="master-actions-container" style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'nowrap' }}>
+          <button
+            className="master-action-btn master-action-edit"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenInstrumentModal(row);
+            }}
+            title="Edit calibration entry"
+          >
+            Edit
+          </button>
+          <button
+            className="master-action-btn master-action-delete"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDeleteCalibrationGroup(row.headerId);
+            }}
+            title="Delete calibration entry"
+          >
+            Delete
+          </button>
+        </div>
+      )
     }
   ];
 
-  const approvalsColumns = [
-    { key: 'approval_document_name', label: 'Document Name' },
-    { key: 'document_number', label: 'Document No.' },
-    { key: 'approving_authority', label: 'Approving Authority' },
-    {
-      key: 'date_of_issue',
-      label: 'Issue Date',
-      render: (value) => formatDate(value)
-    },
-    {
-      key: 'valid_till',
-      label: 'Valid Till',
-      render: (value, row) => {
-        const daysLeft = getDaysUntilExpiry(value);
-        const status = getCalibrationStatus(value, row.notification_days || 30);
-        return (
-          <span className={`due-date-cell ${status.toLowerCase().replace(' ', '-')}`}>
-            {formatDate(value)}
-            {status === 'Expired' && <span className="expiry-badge expired">Expired</span>}
-            {status === 'Expiring Soon' && <span className="expiry-badge expiring">{daysLeft}d left</span>}
-          </span>
-        );
-      }
-    },
-    { key: 'notification_days', label: 'Notification Days' },
-    {
-      key: 'status',
-      label: 'Status',
-      render: (_, row) => {
-        const computedStatus = getCalibrationStatus(row.valid_till, row.notification_days || 30);
-        return <StatusBadge status={computedStatus} />;
-      }
-    }
-  ];
 
-  const gaugesColumns = [
-    { key: 'gauge_description', label: 'Gauge Description' },
-    { key: 'product_name', label: 'Product' },
-    { key: 'gauge_sr_no', label: 'Gauge Sr. No.' },
-    { key: 'calibration_certificate_no', label: 'Certificate No.' },
-    {
-      key: 'calibration_date',
-      label: 'Calibration Date',
-      render: (value) => formatDate(value)
-    },
-    {
-      key: 'calibration_due_date',
-      label: 'Due Date',
-      render: (value, row) => {
-        const daysLeft = getDaysUntilExpiry(value);
-        const status = getCalibrationStatus(value, row.notification_days || 30);
-        return (
-          <span className={`due-date-cell ${status.toLowerCase().replace(' ', '-')}`}>
-            {formatDate(value)}
-            {status === 'Expired' && <span className="expiry-badge expired">Expired</span>}
-            {status === 'Expiring Soon' && <span className="expiry-badge expiring">{daysLeft}d left</span>}
-          </span>
-        );
-      }
-    },
-    { key: 'certifying_lab_name', label: 'Certifying Lab' },
-    { key: 'accreditation_agency', label: 'Agency' },
-    {
-      key: 'calibration_status',
-      label: 'Status',
-      render: (_, row) => {
-        const computedStatus = getCalibrationStatus(row.calibration_due_date, row.notification_days || 30);
-        return <StatusBadge status={computedStatus} />;
-      }
-    }
-  ];
-
-  // Payment columns as per requirement
-  const paymentColumns = [
-    { key: 'call_no', label: 'Call No.' },
-    { key: 'call_date', label: 'Call Date', render: (v) => v ? formatDate(v) : '-' },
-    { key: 'po_no', label: 'PO No.' },
-    { key: 'po_item_no', label: 'Item No.' },
-    { key: 'payment_reason', label: 'Reason' },
-    { key: 'offered_qty', label: 'Offered Qty' },
-    { key: 'total_payable_amount', label: 'Charges (₹)', render: (v) => v?.toLocaleString('en-IN') || '-' },
-    { key: 'payment_status', label: 'Status', render: (v) => <StatusBadge status={v} /> }
-  ];
 
   const masterColumns = [
     { key: 'company_name', label: 'Company Name' },
@@ -2113,9 +4333,17 @@ const VendorDashboardPage = ({ onBack }) => {
 
   // Inventory Entries Columns - List of Entries from Inventory Management System
   const inventoryColumns = [
-    { key: 'rawMaterial', label: 'Raw Material' },
-    { key: 'supplierName', label: 'Supplier' },
-    { key: 'gradeSpecification', label: 'Grade/Spec' },
+    {
+      key: 'rawMaterial',
+      label: 'Raw Material',
+      render: (value, row) => row.gradeSpecification ? row.gradeSpecification : value
+    },
+    {
+      key: 'supplierName',
+      label: 'Supplier',
+      width: '180px',
+      whiteSpace: 'normal'
+    },
     { key: 'heatNumber', label: 'Heat/Batch/Lot No.' },
     {
       key: 'tcDetails',
@@ -2206,33 +4434,8 @@ const VendorDashboardPage = ({ onBack }) => {
             <VisibilityIcon sx={{ fontSize: '16px' }} />
             View
           </button>
-          {row.tcFilePath && (
-            <button
-              className="btn btn-sm"
-              onClick={(e) => {
-                e.stopPropagation();
-                const url = inventoryService.getFileUrl(row.tcFilePath);
-                if (url) window.open(url, '_blank');
-              }}
-              title="View TC Document"
-              style={{
-                backgroundColor: '#10b981',
-                color: 'white',
-                width: '90px',
-                height: '32px',
-                padding: '0',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '4px',
-                border: 'none',
-                fontSize: '13px'
-              }}
-            >
-              <span role="img" aria-label="pdf">📄</span>
-              TC PDF
-            </button>
-          )}
+
+
           {(row.status === 'Fresh' || row.status === 'FRESH_PO') && (
             <button
               className="btn btn-sm"
@@ -2268,36 +4471,91 @@ const VendorDashboardPage = ({ onBack }) => {
     console.log('Row clicked:', row);
   };
 
+  if (selectedCallForAnnexure) {
+    return <AnnexurePage selectedCall={selectedCallForAnnexure} onBack={() => setSelectedCallForAnnexure(null)} />;
+  }
+
   return (
     <div className="page-container vendor-page">
-      {/* Breadcrumb */}
-      <div className="vendor-breadcrumb">
-        <span className="breadcrumb-item">Home</span>
-        <span className="breadcrumb-separator">/</span>
-        <span className="breadcrumb-item breadcrumb-active">Vendor Dashboard</span>
-      </div>
+      {pdfGenerating && (
+        <AnnexureLoader
+          title={pdfGeneratingText.title}
+          subtitle={pdfGeneratingText.subtitle}
+        />
+      )}
 
-      {/* Header */}
-      <div className="vendor-page-header">
-        <div>
-          <div className="vendor-page-title">Vendor Dashboard</div>
-          <div className="vendor-page-subtitle">
-            All vendor-facing actions as per Vendor Module sheet (POs, Calls, Calibration, Payments, Masters).
+      {/* Background Annexures PDF Generator for merge-download or standalone fallback */}
+      {autoGenerateAnnexuresCall && (
+        <div style={{ position: 'absolute', left: '-9999px', top: '-9999px', width: '1600px', zIndex: -100 }}>
+          <AnnexurePage
+            selectedCall={autoGenerateAnnexuresCall}
+            hiddenMode={true}
+            triggerAutoDownloadAll={true}
+            onAllGenerated={async (pdfBlob) => {
+              console.log('[DownloadAllDocs] Annexures auto-generated successfully!');
+              const targetCall = autoGenerateAnnexuresCall;
+              const isOnly = autoGenerateAnnexuresOnly;
+              setAutoGenerateAnnexuresCall(null);
+              setAutoGenerateAnnexuresOnly(false);
+              try {
+                if (isOnly) {
+                  const safeCall = String(targetCall?.call_no || 'Call').replace(/[/\\?%*:|"<>]/g, '_');
+                  const url = window.URL.createObjectURL(pdfBlob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `Annexures_${safeCall}.pdf`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  window.open(url, '_blank');
+                  setTimeout(() => window.URL.revokeObjectURL(url), 3000);
+                  showNotification(`Annexure for ${targetCall?.call_no || 'Call'} downloaded successfully!`, 'success');
+                  setPdfGenerating(false);
+                } else {
+                  const annexuresBuf = await pdfBlob.arrayBuffer();
+                  await proceedWithMergeAndDownload(targetCall, annexuresBuf);
+                }
+              } catch (e) {
+                console.error('[DownloadAllDocs] Error matching/reading annexures buffer:', e);
+                showNotification('Error reading generated annexures PDF.', 'error');
+                setPdfGenerating(false);
+              }
+            }}
+            onGenerationError={(err) => {
+              console.error('[DownloadAllDocs] Error auto-generating annexures:', err);
+              const targetCall = autoGenerateAnnexuresCall;
+              const isOnly = autoGenerateAnnexuresOnly;
+              setAutoGenerateAnnexuresCall(null);
+              setAutoGenerateAnnexuresOnly(false);
+              if (isOnly) {
+                showNotification(`Annexure could not find for call no : ${targetCall?.call_no || ''}`, 'warning');
+                setPdfGenerating(false);
+              } else {
+                showNotification('Failed to generate Annexures PDF. Merging remaining documents...', 'warning');
+                proceedWithMergeAndDownload(targetCall, null);
+              }
+            }}
+          />
+        </div>
+      )}
+
+      {/* Premium Header Card */}
+      {/* <div className="vendor-header-card">
+        <div className="vendor-header-left">
+          <div className="vendor-title-section-new">
+            <h1 className="vendor-page-title-new">
+              Vendor Dashboard <span className="vendor-badge-new">Vendor Portal</span>
+            </h1>
           </div>
         </div>
-        {onBack && (
-          <button className="rm-back-button" onClick={onBack}>
-            ← Back to Landing Page
-          </button>
-        )}
-      </div>
+      </div> */}
 
       {/* Primary Tabs - Overview Stats in a Box */}
       <div className="primary-tabs-wrapper">
-        <div className="primary-tabs-header">
+        {/* <div className="primary-tabs-header">
           <h3 className="primary-tabs-title">Quick Overview</h3>
           <span className="primary-tabs-subtitle">Monitor your POs and inspection calls at a glance</span>
-        </div>
+        </div> */}
         <Tabs tabs={primaryTabs} activeTab={activeTab} onChange={setActiveTab} />
       </div>
 
@@ -2311,125 +4569,289 @@ const VendorDashboardPage = ({ onBack }) => {
         <div className="card-body">
           {/* 1. PO Assigned */}
           {activeTab === 'po-assigned' && (
-            <>
-              <div className="vendor-section-header">
-                <div>
-                  <h3 className="vendor-section-header-title">PO Assigned to Vendor</h3>
-                  <p className="vendor-section-header-desc">
-                    List of all POs assigned along with status (Fresh PO, Inspection under Process,
-                    Partially Supplied, Order Executed). Click + to expand PO and view items.
-                  </p>
+            viewingPdfUrl ? (
+              <div className="pdf-viewer-container" style={{ display: 'flex', flexDirection: 'column', height: '80vh', gap: '16px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <button
+                    className="btn btn-secondary"
+                    onClick={() => {
+                      setViewingPdfUrl(null);
+                      setViewingPo(null);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '8px',
+                      padding: '8px 16px',
+                      backgroundColor: '#f3f4f6',
+                      color: '#374151',
+                      border: '1px solid #d1d5db',
+                      borderRadius: '6px',
+                      cursor: 'pointer',
+                      fontWeight: '500',
+                      transition: 'all 0.2s'
+                    }}
+                  >
+                    ← Back to Dashboard
+                  </button>
+                  <span style={{ fontWeight: '600', color: '#1f2937' }}>PO Document Viewer</span>
                 </div>
-              </div>
-
-              {/* Loading and Error States */}
-              {loadingPOData && (
-                <div className="text-center py-4">
-                  <div className="spinner-border text-primary" role="status">
-                    <span className="visually-hidden">Loading PO data...</span>
-                  </div>
-                  <p className="mt-2">Loading PO data...</p>
-                </div>
-              )}
-
-              {poDataError && (
-                <div className="alert alert-warning" role="alert">
-                  <strong>Warning:</strong> {poDataError}. Showing empty list.
-                </div>
-              )}
-
-              {/* Custom Expandable PO Table */}
-              {!loadingPOData && (
-                <>
-                  <div className="data-table-wrapper">
-                    {/* Search Bar and Page Size Selector */}
-                    <div className="table-controls">
-                      <input
-                        type="text"
-                        className="form-control search-box"
-                        placeholder="Search..."
-                        value={poAssignedSearchTerm}
-                        onChange={(e) => {
-                          setPoAssignedSearchTerm(e.target.value);
-                          setPoAssignedCurrentPage(1); // Reset to first page on search
-                        }}
-                      />
-                      <select
-                        className="form-control"
-                        style={{ width: '120px' }}
-                        value={poAssignedPageSize}
-                        onChange={(e) => {
-                          setPoAssignedPageSize(Number(e.target.value));
-                          setPoAssignedCurrentPage(1); // Reset to first page on page size change
-                        }}
-                      >
-                        <option value={10}>10 / page</option>
-                        <option value={25}>25 / page</option>
-                        <option value={50}>50 / page</option>
-                        <option value={100}>100 / page</option>
-                      </select>
+                {viewingPdfUrl.includes('ireps.gov.in') ? (
+                  <div style={{
+                    flex: 1,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    padding: '40px 24px',
+                    background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                    border: '1px solid #e2e8f0',
+                    borderRadius: '12px',
+                    boxShadow: '0 4px 15px rgba(0, 0, 0, 0.05)',
+                    textAlign: 'center',
+                    margin: '20px auto',
+                    maxWidth: '650px',
+                    width: '100%'
+                  }}>
+                    <div style={{
+                      width: '64px',
+                      height: '64px',
+                      borderRadius: '50%',
+                      backgroundColor: '#eff6ff',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      marginBottom: '20px',
+                      boxShadow: '0 4px 10px rgba(59, 130, 246, 0.15)'
+                    }}>
+                      <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                        <line x1="16" y1="13" x2="8" y2="13"></line>
+                        <line x1="16" y1="17" x2="8" y2="17"></line>
+                        <polyline points="10 9 9 9 8 9"></polyline>
+                      </svg>
                     </div>
-                    <div className="data-table-container">
-                      <table className="data-table expandable-po-table">
-                        <thead>
-                          <tr>
-                            <th style={{ width: '50px' }}></th>
-                            {poColumns.map(col => (
-                              <th
-                                key={col.key}
-                                onClick={() => handlePOAssignedSort(col.key)}
-                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                              >
-                                {col.label} {poAssignedSortColumn === col.key && (poAssignedSortDirection === 'asc' ? '↑' : '↓')}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sortedPOAssigned.length === 0 ? (
+                    {viewingPo && (
+                      <div style={{
+                        width: '100%',
+                        padding: '16px',
+                        marginBottom: '24px',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #cbd5e1',
+                        borderRadius: '8px',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '8px',
+                        textAlign: 'left'
+                      }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                          <span style={{ fontSize: '0.95rem', fontWeight: '700', color: '#0f172a' }}>PO No: {viewingPo.po_no || 'N/A'}</span>
+                          <span style={{ fontSize: '0.9rem', fontWeight: '600', color: '#334155', backgroundColor: '#e2e8f0', padding: '2px 8px', borderRadius: '4px' }}>Railway: {viewingPo.zone_name || 'N/A'}</span>
+                        </div>
+                        <div style={{ fontSize: '0.9rem', color: '#475569', fontWeight: '500' }}>
+                          Date: {viewingPo.po_date ? formatDate(viewingPo.po_date) : 'N/A'}
+                        </div>
+                      </div>
+                    )}
+                    <h3 style={{ fontSize: '1.4rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '12px' }}>
+                      Indian Railways Portal (IREPS) Document
+                    </h3>
+                    <p style={{ fontSize: '0.95rem', color: '#475569', maxWidth: '480px', lineHeight: '1.6', marginBottom: '24px' }}>
+                      Due to strict security protocols enforced by the Indian Railways portal (<code style={{ backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '4px', color: '#334155' }}>ireps.gov.in</code>), direct embedding is restricted. Please click the button below to view the official document.
+                    </p>
+                    <a
+                      href={viewingPdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary"
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '10px',
+                        padding: '12px 28px',
+                        background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                        color: '#ffffff',
+                        fontSize: '1rem',
+                        fontWeight: '600',
+                        textDecoration: 'none',
+                        borderRadius: '8px',
+                        boxShadow: '0 4px 12px rgba(37, 99, 236, 0.25)',
+                        transition: 'transform 0.2s, box-shadow 0.2s',
+                        cursor: 'pointer',
+                        border: 'none'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.transform = 'translateY(-2px)';
+                        e.currentTarget.style.boxShadow = '0 6px 20px rgba(37, 99, 236, 0.35)';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.transform = 'translateY(0)';
+                        e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 236, 0.25)';
+                      }}
+                    >
+                      <span>Open PO Document</span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
+                        <polyline points="15 3 21 3 21 9"></polyline>
+                        <line x1="10" y1="14" x2="21" y2="3"></line>
+                      </svg>
+                    </a>
+                  </div>
+                ) : (
+                  <iframe
+                    src={viewingPdfUrl ? (viewingPdfUrl.startsWith('http') || viewingPdfUrl.startsWith('data:') ? viewingPdfUrl : vendorCalibrationService.getFileUrl(viewingPdfUrl)) : ''}
+                    title="PO PDF"
+                    style={{
+                      width: '100%',
+                      height: '100%',
+                      border: '1px solid #e5e7eb',
+                      borderRadius: '8px',
+                      boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06)'
+                    }}
+                  />
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="vendor-section-header">
+                  <div>
+                    <h3 className="vendor-section-header-title">PO Assigned to Vendor</h3>
+                    <p className="vendor-section-header-desc">
+                      List of all POs assigned along with status (Fresh PO, Inspection under Process,
+                      Partially Supplied, Order Executed). Click + to expand PO and view items.
+                    </p>
+                  </div>
+                  <div className="section-header-actions">
+                    <button
+                      className="btn btn-primary"
+                      onClick={() => setIsSyncPOModalOpen(true)}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        backgroundImage: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+                        border: 'none',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <span style={{ fontSize: '18px' }}>🔄</span>
+                      PO / MA sync
+                    </button>
+                  </div>
+                </div>
+
+                {/* Loading and Error States */}
+                {loadingPOData && (
+                  <div className="text-center py-4">
+                    <div className="spinner-border text-primary" role="status">
+                      <span className="visually-hidden">Loading PO data...</span>
+                    </div>
+                    <p className="mt-2">Loading PO data...</p>
+                  </div>
+                )}
+
+                {poDataError && (
+                  <div className="alert alert-warning" role="alert">
+                    <strong>Warning:</strong> {poDataError}. Showing empty list.
+                  </div>
+                )}
+
+                {/* Custom Expandable PO Table */}
+
+                {!loadingPOData && (
+                  <>
+                    <div className="data-table-wrapper">
+                      {/* Search Bar and Page Size Selector */}
+                      <div className="table-controls">
+                        <input
+                          type="text"
+                          className="form-control search-box"
+                          placeholder="Search..."
+                          value={poAssignedSearchTerm}
+                          onChange={(e) => {
+                            setPoAssignedSearchTerm(e.target.value);
+                            setPoAssignedCurrentPage(1); // Reset to first page on search
+                          }}
+                        />
+                        <select
+                          className="form-control"
+                          style={{ width: '120px' }}
+                          value={poAssignedPageSize}
+                          onChange={(e) => {
+                            setPoAssignedPageSize(Number(e.target.value));
+                            setPoAssignedCurrentPage(1); // Reset to first page on page size change
+                          }}
+                        >
+                          <option value={10}>10 / page</option>
+                          <option value={25}>25 / page</option>
+                          <option value={50}>50 / page</option>
+                          <option value={100}>100 / page</option>
+                        </select>
+                      </div>
+                      <div className="data-table-container">
+                        <table className="data-table expandable-po-table">
+                          <thead>
                             <tr>
-                              <td colSpan={poColumns.length + 1} style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
-                                No PO data available
-                              </td>
+                              <th style={{ width: '50px' }}></th>
+                              {poColumns.map(col => (
+                                <th
+                                  key={col.key}
+                                  onClick={() => handlePOAssignedSort(col.key)}
+                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                >
+                                  {col.label} {poAssignedSortColumn === col.key && (poAssignedSortDirection === 'asc' ? '↑' : '↓')}
+                                </th>
+                              ))}
                             </tr>
-                          ) : (
-                            paginatedPOAssigned.map((po) => (
-                              <React.Fragment key={po.id}>
-                                {/* PO Row */}
-                                <tr className={`po-row ${expandedPORows[po.id] ? 'expanded' : ''}`}>
-                                  <td>
-                                    <button
-                                      className="po-expand-btn"
-                                      onClick={() => togglePORow(po.id)}
-                                      aria-label={expandedPORows[po.id] ? 'Collapse' : 'Expand'}
-                                    >
-                                      {expandedPORows[po.id] ? '−' : '+'}
-                                    </button>
-                                  </td>
-                                  {poColumns.map(col => (
-                                    <td key={col.key} data-label={col.label}>
-                                      {col.render ? col.render(po[col.key], po) : po[col.key]}
+                          </thead>
+                          <tbody>
+                            {loadingPOData ? (
+                              renderTableSkeleton(poColumns.length + 1)
+                            ) : sortedPOAssigned.length === 0 ? (
+                              <tr>
+                                <td colSpan={poColumns.length + 1} style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
+                                  No PO data available
+                                </td>
+                              </tr>
+                            ) : (
+                              paginatedPOAssigned.map((po) => (
+                                <React.Fragment key={po.id}>
+                                  {/* PO Row */}
+                                  <tr className={`po-row ${expandedPORows[po.id] ? 'expanded' : ''}`}>
+                                    <td>
+                                      <button
+                                        className="po-expand-btn"
+                                        onClick={() => togglePORow(po.id)}
+                                        aria-label={expandedPORows[po.id] ? 'Collapse' : 'Expand'}
+                                      >
+                                        {expandedPORows[po.id] ? '−' : '+'}
+                                      </button>
                                     </td>
-                                  ))}
-                                </tr>
-                                {/* Expanded Items Row */}
-                                {expandedPORows[po.id] && (
-                                  <tr className="po-items-row">
-                                    <td colSpan={poColumns.length + 1}>
-                                      <div className="po-items-container">
-                                        <div className="po-items-header">
-                                          <span className="po-items-title">Items in {po.po_no}</span>
-                                          {/* <button
+                                    {poColumns.map(col => (
+                                      <td key={col.key} data-label={col.label}>
+                                        {col.render ? col.render(po[col.key], po) : po[col.key]}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                  {/* Expanded Items Row */}
+                                  {expandedPORows[po.id] && (
+                                    <tr className="po-items-row">
+                                      <td colSpan={poColumns.length + 1}>
+                                        <div className="po-items-container">
+                                          <div className="po-items-header">
+                                            <span className="po-items-title">Items in {po.po_no}</span>
+                                            {/* <button
                                       className="btn btn-sm btn-secondary"
                                       onClick={() => handleOpenAddSubPOModal(po, null)}
                                       style={{ whiteSpace: 'nowrap' }}
                                     >
                                       + Add Sub PO
                                     </button> */}
-                                        </div>
+                                          </div>
 
-                                        {/* Sub PO List Table */}
-                                        {/* {(() => {
+                                          {/* Sub PO List Table */}
+                                          {/* {(() => {
                                     const poSubPOs = subPOList.filter(subPO =>
                                       po.items?.some(item => item.id === subPO.po_item_id)
                                     );
@@ -2486,125 +4908,229 @@ const VendorDashboardPage = ({ onBack }) => {
                                     return null;
                                   })()} */}
 
-                                        {/* PO Items Table */}
-                                        <h4 className="po-items-section-title">PO Items</h4>
-                                        <table className="po-items-table">
-                                          <thead>
-                                            <tr>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'item_name')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                Item Description {poItemsSortColumn[po.id] === 'item_name' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'po_serial_no')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                PO Serial No. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'consignee')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                Consignee {poItemsSortColumn[po.id] === 'consignee' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'item_qty')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                Ordered Quantity {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'delivery_period')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                Delivery Period {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th
-                                                onClick={() => handlePOItemsSort(po.id, 'item_status')}
-                                                style={{ cursor: 'pointer', userSelect: 'none' }}
-                                              >
-                                                Status {poItemsSortColumn[po.id] === 'item_status' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                              </th>
-                                              <th>Action</th>
-                                            </tr>
-                                          </thead>
-                                          <tbody>
-                                            {po.items && po.items.length > 0 ? (
-                                              (() => {
-                                                // Get all approved Sub POs for this PO (shared across all items,  selectedSubPOsByItem[item.id] || )
-                                                const approvedSubPOs = getApprovedSubPOsForPO(po);
-
-                                                // Sort the items based on current sort state
-                                                const sortedItems = getSortedPOItems(po.id, po.items);
-
-                                                return sortedItems.map((item) => {
-                                                  const selectedSubPO = '';
-
-                                                  return (
-                                                    <tr key={item.id}>
-                                                      <td>{item.item_name}</td>
-                                                      <td>{item.po_serial_no}</td>
-                                                      <td>{item.consignee}</td>
-                                                      <td>{item.item_qty} {item.item_unit}</td>
-                                                      <td>{formatDate(item.delivery_period)}</td>
-                                                      <td>
-                                                        <StatusBadge status={item.item_status} />
-                                                      </td>
-                                                      <td>
-                                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                                                          {/* Sub PO Dropdown - Always show for all items */}
-                                                          {/* <select
-                                                      className="ric-form-select"
-                                                      value={selectedSubPO}
-                                                      onChange={(e) => {
-                                                        setSelectedSubPOsByItem(prev => ({
-                                                          ...prev,
-                                                          [item.id]: e.target.value
-                                                        }));
-                                                      }}
-                                                      style={{ fontSize: '12px', padding: '4px' }}
-                                                    >
-                                                      <option value="">Select Sub PO (Optional)</option>
-                                                      {approvedSubPOs.map(subPO => (
-                                                        <option key={subPO.id} value={subPO.id}>
-                                                          {subPO.sub_po_number} - {subPO.raw_material_name}
-                                                        </option>
-                                                      ))}
-                                                    </select> */}
-
-                                                          {/* Raise Inspection Request Button */}
-                                                          <button
-                                                            className="btn btn-sm btn-primary"
-                                                            onClick={() => {
-                                                              const subPOData = selectedSubPO
-                                                                ? approvedSubPOs.find(sp => sp.id === parseInt(selectedSubPO))
-                                                                : null;
-                                                              handleOpenInspectionModal(po, item, subPOData);
-                                                            }}
-                                                            style={{ whiteSpace: 'nowrap' }}
-                                                          >
-                                                            Raise Inspection Request
-                                                          </button>
-                                                        </div>
-                                                      </td>
-                                                    </tr>
-                                                  );
-                                                });
-                                              })()
-                                            ) : (
+                                          {/* PO Items Table */}
+                                          <h4 className="po-items-section-title">PO Items</h4>
+                                          <table className="po-items-table">
+                                            <thead>
                                               <tr>
-                                                <td colSpan={7} style={{ textAlign: 'center', color: '#6b7280' }}>
-                                                  No items found for this PO
-                                                </td>
+                                                <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'item_name')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none', minWidth: '260px' }}
+                                                  className="po-item-desc-cell"
+                                                >
+                                                  Item Description {poItemsSortColumn[po.id] === 'item_name' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'po_serial_no')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                                >
+                                                  PO Serial No. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'consignee')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                                >
+                                                  Consignee {poItemsSortColumn[po.id] === 'consignee' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'item_qty')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                                >
+                                                  Ordered Quantity {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'delivery_period')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                                >
+                                                  Original DP Date / Extended DP Date {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th>Action</th>
                                               </tr>
-                                            )}
-                                          </tbody>
-                                        </table>
+                                            </thead>
+                                            <tbody>
+                                              {po.items && po.items.length > 0 ? (
+                                                (() => {
+                                                  // Get all approved Sub POs for this PO (shared across all items,  selectedSubPOsByItem[item.id] || )
+                                                  const approvedSubPOs = getApprovedSubPOsForPO(po);
+                                                  const sortedItems = getSortedPOItems(po.id, po.items);
 
-                                        {/* Approved RM Inspection Calls Section */}
-                                        {/* <div className="approved-rm-ics-section" style={{ marginTop: '24px' }}>
+                                                  return sortedItems.map((item) => {
+                                                    const selectedSubPO = '';
+                                                    const activeRole = localStorage.getItem('activeRole') || '';
+                                                    const isErcVendor = !activeRole || activeRole === 'Vendor' || activeRole === 'ERC Vendor' || activeRole === 'ERC_VENDOR' || (po?.item_category && (po.item_category.toLowerCase().includes('elastic rail') || po.item_category.toUpperCase().includes('ERC')));
+                                                    const isCaseNoMissing = !po.case_no || po.case_no === 'N/A' || po.case_no.trim() === '' || po.case_no === '-';
+
+                                                    const effectiveDpPeriod = item.extended_delivery_period || item.delivery_period || item.extendedDeliveryDate || item.deliveryDate;
+                                                    const isEdpUsed = !!(item.extended_delivery_period || item.extendedDeliveryDate);
+
+                                                    let isOdpExpired = false;
+                                                    let formattedCutoffDate = '';
+                                                    let formattedTargetDp = '';
+
+                                                    if (effectiveDpPeriod) {
+                                                      try {
+                                                        const str = String(effectiveDpPeriod).trim();
+                                                        let dpDate = null;
+                                                        if (/^\d{4}-\d{2}-\d{2}/.test(str)) {
+                                                          const [y, m, d] = str.split('T')[0].split(' ')[0].split('-');
+                                                          dpDate = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+                                                        } else if (/^\d{1,2}\/\d{1,2}\/\d{4}/.test(str)) {
+                                                          const [d, m, y] = str.split(' ')[0].split('/');
+                                                          dpDate = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+                                                        } else if (/^\d{1,2}-\d{1,2}-\d{4}/.test(str)) {
+                                                          const [d, m, y] = str.split(' ')[0].split('-');
+                                                          dpDate = new Date(parseInt(y, 10), parseInt(m, 10) - 1, parseInt(d, 10));
+                                                        } else {
+                                                          const parsed = new Date(str);
+                                                          if (!isNaN(parsed.getTime())) {
+                                                            dpDate = new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
+                                                          }
+                                                        }
+
+                                                        if (dpDate) {
+                                                          const today = new Date();
+                                                          today.setHours(0, 0, 0, 0);
+                                                          const targetDay = new Date(dpDate);
+                                                          targetDay.setHours(0, 0, 0, 0);
+
+                                                          // Cutoff Rule: Vendors can only raise calls up to DP Date - 5 days (including today)
+                                                          const cutoffDate = new Date(targetDay);
+                                                          cutoffDate.setDate(cutoffDate.getDate() - 4);
+                                                          cutoffDate.setHours(0, 0, 0, 0);
+
+                                                          const pad = (n) => String(n).padStart(2, '0');
+                                                          formattedCutoffDate = `${pad(cutoffDate.getDate())}.${pad(cutoffDate.getMonth() + 1)}.${cutoffDate.getFullYear()}`;
+                                                          formattedTargetDp = `${pad(targetDay.getDate())}.${pad(targetDay.getMonth() + 1)}.${targetDay.getFullYear()}`;
+
+                                                          if (today > cutoffDate) {
+                                                            isOdpExpired = true;
+                                                          }
+                                                        }
+                                                      } catch (e) { }
+                                                    }
+
+                                                    // For ERC vendors, payment block is checked per specific Place of Inspection (unit) inside the form;
+                                                    // do not block table-wide so multiple units can raise calls for their respective PO serials.
+                                                    const isPaymentBlockedForVendor = !isErcVendor && isPlantBlocked;
+                                                    const shouldDisableRaiseCall = isPaymentBlockedForVendor || (isErcVendor && isCaseNoMissing) || isOdpExpired;
+
+                                                    const dpTypeLabel = isEdpUsed ? "Extended Delivery Period (EDP)" : "Original Delivery Period (ODP)";
+                                                    const dpShortLabel = isEdpUsed ? "EDP" : "ODP";
+
+                                                    const disableReason = isPaymentBlockedForVendor
+                                                      ? `Call raising is blocked for this plant due to pending cancellation charges.\n\nPlease clear payment details in the Payment Details Updating Module.`
+                                                      : (isErcVendor && isCaseNoMissing)
+                                                        ? `Case No. is not available for PO No. ${po.po_no || ''}.\n\nPlease contact RITES Administrator to update the Case No.`
+                                                        : (isOdpExpired ? `${dpTypeLabel} date is ${formattedTargetDp}. Inspection calls can only be raised up to 5 days before DP date (Cutoff date was ${formattedCutoffDate}).` : '');
+
+                                                    const disableTitle = isPaymentBlockedForVendor
+                                                      ? "Call raising blocked: pending cancellation charges. Please update Payment Details."
+                                                      : (isErcVendor && isCaseNoMissing)
+                                                        ? "Case No. not found for this PO. Please contact RITES Admin."
+                                                        : (isOdpExpired ? `Call raising cutoff expired (Must be raised at least 5 days before ${dpShortLabel} date: ${formattedTargetDp}).` : "");
+
+                                                    const disableTooltipText = isPaymentBlockedForVendor
+                                                      ? "⚠️ Payment Pending: Call raising blocked due to pending cancellation charges."
+                                                      : (isErcVendor && isCaseNoMissing)
+                                                        ? "⚠️ Case No. not available for this PO. Inspection call disabled."
+                                                        : (isOdpExpired ? `⚠️ ${dpShortLabel} Cutoff Expired (DP: ${formattedTargetDp}, Cutoff: ${formattedCutoffDate}). Inspection call disabled.` : "");
+
+                                                    return (
+                                                      <tr key={item.id}>
+                                                        <td className="po-item-desc-cell">{item.item_name}</td>
+                                                        <td>{item.po_serial_no}</td>
+                                                        <td>{item.consignee}</td>
+                                                        <td>{item.item_qty} {item.item_unit}</td>
+                                                        <td>
+                                                          {item.extended_delivery_period
+                                                            ? `ODP: ${formatDate(item.delivery_period).replace(/-/g, '.')} / EDP: ${formatDate(item.extended_delivery_period).replace(/-/g, '.')}`
+                                                            : formatDate(item.delivery_period).replace(/-/g, '.')}
+                                                        </td>
+                                                        <td>
+                                                          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                                                            <div
+                                                              onMouseEnter={() => setHoveredDisabledPoItemId(item.id)}
+                                                              onMouseLeave={() => setHoveredDisabledPoItemId(null)}
+                                                              onClick={() => {
+                                                                if (shouldDisableRaiseCall) {
+                                                                  showNotification(`⚠️ Cannot Raise Inspection Request: ${disableReason}`, 'error');
+                                                                }
+                                                              }}
+                                                              style={{ position: 'relative', display: 'inline-block', cursor: shouldDisableRaiseCall ? 'not-allowed' : 'default' }}
+                                                            >
+                                                              <button
+                                                                className="btn btn-sm btn-primary"
+                                                                disabled={shouldDisableRaiseCall}
+                                                                title={disableTitle}
+                                                                onClick={(e) => {
+                                                                  if (shouldDisableRaiseCall) {
+                                                                    e.preventDefault();
+                                                                    e.stopPropagation();
+                                                                    showNotification(`⚠️ Cannot Raise Inspection Request: ${disableReason}`, 'error');
+                                                                    return;
+                                                                  }
+                                                                  const subPOData = selectedSubPO
+                                                                    ? approvedSubPOs.find(sp => sp.id === parseInt(selectedSubPO))
+                                                                    : null;
+                                                                  handleOpenInspectionModal(po, item, subPOData);
+                                                                }}
+                                                                style={{
+                                                                  whiteSpace: 'nowrap',
+                                                                  opacity: shouldDisableRaiseCall ? 0.5 : 1,
+                                                                  cursor: shouldDisableRaiseCall ? 'not-allowed' : 'pointer',
+                                                                  pointerEvents: 'auto'
+                                                                }}
+                                                              >
+                                                                {isPaymentBlockedForVendor ? 'Raise Call (Blocked)' : (isOdpExpired ? 'Cutoff Expired' : 'Raise Inspection Request')}
+                                                              </button>
+
+                                                              {shouldDisableRaiseCall && hoveredDisabledPoItemId === item.id && (
+                                                                <div style={{
+                                                                  position: 'absolute',
+                                                                  top: '100%',
+                                                                  left: '0',
+                                                                  zIndex: 1000,
+                                                                  whiteSpace: 'nowrap',
+                                                                  fontSize: '11px',
+                                                                  color: '#dc2626',
+                                                                  backgroundColor: '#fef2f2',
+                                                                  border: '1px solid #fecaca',
+                                                                  borderRadius: '6px',
+                                                                  padding: '6px 10px',
+                                                                  marginTop: '4px',
+                                                                  boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+                                                                  fontWeight: '500',
+                                                                  pointerEvents: 'none'
+                                                                }}>
+                                                                  {disableTooltipText}
+                                                                </div>
+                                                              )}
+                                                            </div>
+                                                            <button
+                                                              className="btn btn-sm btn-secondary"
+                                                              onClick={() => handleOpenPoItemHeatDetails(item.po_serial_no)}
+                                                              style={{ whiteSpace: 'nowrap', backgroundColor: '#f59e0b', color: 'white', border: 'none' }}
+                                                            >
+                                                              Heat Details
+                                                            </button>
+                                                          </div>
+                                                        </td>
+                                                      </tr>
+                                                    );
+                                                  });
+                                                })()
+                                              ) : (
+                                                <tr>
+                                                  <td colSpan={6} style={{ textAlign: 'center', color: '#6b7280' }}>
+                                                    No items found for this PO
+                                                  </td>
+                                                </tr>
+                                              )}
+                                            </tbody>
+                                          </table>
+
+                                          {/* Approved RM Inspection Calls Section */}
+                                          {/* <div className="approved-rm-ics-section" style={{ marginTop: '24px' }}>
                                     <h4 className="po-items-section-title">Approved Raw Material Inspection Calls</h4>
                                     <p style={{ fontSize: '13px', color: '#6b7280', marginBottom: '12px' }}>
                                       List of approved RM inspection calls for this PO. These can be used for Process Inspection.
@@ -2663,49 +5189,49 @@ const VendorDashboardPage = ({ onBack }) => {
                                       </tbody>
                                     </table>
                                   </div> */}
-                                      </div>
-                                    </td>
-                                  </tr>
-                                )}
-                              </React.Fragment>
-                            ))
-                          )}
-                        </tbody>
-                      </table>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  )}
+                                </React.Fragment>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Pagination Controls */}
-                  {sortedPOAssigned.length > 0 && (
-                    <div className="pagination-controls" style={{ marginTop: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <div style={{ fontSize: '14px', color: '#6b7280' }}>
-                        Showing {((poAssignedCurrentPage - 1) * poAssignedPageSize) + 1} to {Math.min(poAssignedCurrentPage * poAssignedPageSize, sortedPOAssigned.length)} of {sortedPOAssigned.length} POs
+                    {/* Pagination Controls */}
+                    {sortedPOAssigned.length > 0 && (
+                      <div className="pagination-controls" style={{ marginTop: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <div style={{ fontSize: '14px', color: '#6b7280' }}>
+                          Showing {((poAssignedCurrentPage - 1) * poAssignedPageSize) + 1} to {Math.min(poAssignedCurrentPage * poAssignedPageSize, sortedPOAssigned.length)} of {sortedPOAssigned.length} POs
+                        </div>
+                        <div style={{ display: 'flex', gap: '8px' }}>
+                          <button
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={() => setPoAssignedCurrentPage(Math.max(1, poAssignedCurrentPage - 1))}
+                            disabled={poAssignedCurrentPage === 1}
+                          >
+                            ← Previous
+                          </button>
+                          <span style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', color: '#6b7280' }}>
+                            Page {poAssignedCurrentPage} of {Math.ceil(sortedPOAssigned.length / poAssignedPageSize)}
+                          </span>
+                          <button
+                            className="btn btn-sm btn-outline-secondary"
+                            onClick={() => setPoAssignedCurrentPage(Math.min(Math.ceil(sortedPOAssigned.length / poAssignedPageSize), poAssignedCurrentPage + 1))}
+                            disabled={poAssignedCurrentPage === Math.ceil(sortedPOAssigned.length / poAssignedPageSize)}
+                          >
+                            Next →
+                          </button>
+                        </div>
                       </div>
-                      <div style={{ display: 'flex', gap: '8px' }}>
-                        <button
-                          className="btn btn-sm btn-outline-secondary"
-                          onClick={() => setPoAssignedCurrentPage(Math.max(1, poAssignedCurrentPage - 1))}
-                          disabled={poAssignedCurrentPage === 1}
-                        >
-                          ← Previous
-                        </button>
-                        <span style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', color: '#6b7280' }}>
-                          Page {poAssignedCurrentPage} of {Math.ceil(sortedPOAssigned.length / poAssignedPageSize)}
-                        </span>
-                        <button
-                          className="btn btn-sm btn-outline-secondary"
-                          onClick={() => setPoAssignedCurrentPage(Math.min(Math.ceil(sortedPOAssigned.length / poAssignedPageSize), poAssignedCurrentPage + 1))}
-                          disabled={poAssignedCurrentPage === Math.ceil(sortedPOAssigned.length / poAssignedPageSize)}
-                        >
-                          Next →
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </>
-              )}
-            </>
-          )}
+                    )}
+                  </>
+                )}
+              </>
+            ))}
 
           {/* 2. Requested Inspection Call Status */}
           {activeTab === 'requested-calls' && (
@@ -2769,7 +5295,12 @@ const VendorDashboardPage = ({ onBack }) => {
                           <th
                             key={col.key}
                             onClick={col.key !== 'actions' ? () => handleRequestedCallsSort(col.key) : undefined}
-                            style={{ cursor: col.key !== 'actions' ? 'pointer' : 'default', userSelect: 'none' }}
+                            style={{
+                              cursor: col.key !== 'actions' ? 'pointer' : 'default',
+                              userSelect: 'none',
+                              width: col.width || undefined,
+                              minWidth: col.width || undefined
+                            }}
                           >
                             {col.label} {col.key !== 'actions' && requestedCallsSortColumn === col.key && (requestedCallsSortDirection === 'asc' ? '↑' : '↓')}
                           </th>
@@ -2777,7 +5308,9 @@ const VendorDashboardPage = ({ onBack }) => {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredAndSortedRequestedCalls.length === 0 ? (
+                      {loadingRequestedCalls ? (
+                        renderTableSkeleton(requestedColumns.length)
+                      ) : filteredAndSortedRequestedCalls.length === 0 ? (
                         <tr>
                           <td colSpan={requestedColumns.length} style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
                             {requestedCallsSearchTerm
@@ -2789,7 +5322,14 @@ const VendorDashboardPage = ({ onBack }) => {
                         paginatedRequestedCalls.map((call) => (
                           <tr key={call.id} className="call-row">
                             {requestedColumns.map(col => (
-                              <td key={col.key} data-label={col.label}>
+                              <td
+                                key={col.key}
+                                data-label={col.label}
+                                style={{
+                                  width: col.width || undefined,
+                                  minWidth: col.width || undefined
+                                }}
+                              >
                                 {col.render ? col.render(call[col.key], call) : call[col.key]}
                               </td>
                             ))}
@@ -2856,6 +5396,35 @@ const VendorDashboardPage = ({ onBack }) => {
                 </div>
               )}
 
+              {/* Search Bar and Pagination Controls */}
+              <div className="table-controls" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="form-control search-box"
+                  placeholder="Search completed calls..."
+                  value={completedCallsSearchTerm}
+                  onChange={(e) => {
+                    setCompletedCallsSearchTerm(e.target.value);
+                    setCompletedCallsCurrentPage(1); // Reset to first page on search
+                  }}
+                  style={{ maxWidth: '400px' }}
+                />
+                <select
+                  className="form-control"
+                  style={{ width: '120px' }}
+                  value={completedCallsPageSize}
+                  onChange={(e) => {
+                    setCompletedCallsPageSize(Number(e.target.value));
+                    setCompletedCallsCurrentPage(1); // Reset to first page on page size change
+                  }}
+                >
+                  <option value={10}>10 / page</option>
+                  <option value={25}>25 / page</option>
+                  <option value={50}>50 / page</option>
+                  <option value={100}>100 / page</option>
+                </select>
+              </div>
+
               {/* Custom Expandable Completed Calls Table */}
               <div className="data-table-wrapper">
                 <div className="data-table-container">
@@ -2863,291 +5432,284 @@ const VendorDashboardPage = ({ onBack }) => {
                     <thead>
                       <tr>
                         {completedColumns.map(col => (
-                          <th key={col.key}>{col.label}</th>
+                          <th
+                            key={col.key}
+                            onClick={col.key !== 'actions' ? () => handleCompletedCallsSort(col.key) : undefined}
+                            style={{
+                              cursor: col.key !== 'actions' ? 'pointer' : 'default',
+                              userSelect: 'none',
+                              width: col.width || undefined,
+                              minWidth: col.width || undefined
+                            }}
+                          >
+                            {col.label} {col.key !== 'actions' && completedCallsSortColumn === col.key && (completedCallsSortDirection === 'asc' ? '↑' : '↓')}
+                          </th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {completedCalls.length === 0 ? (
+                      {loadingCompletedCalls ? (
+                        renderTableSkeleton(completedColumns.length)
+                      ) : paginatedCompletedCalls.length === 0 ? (
                         <tr>
                           <td colSpan={completedColumns.length} style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
                             No completed inspection calls found.
                           </td>
                         </tr>
                       ) : (
-                        completedCalls.map((call) => (
-                          <React.Fragment key={call.id}>
-                            {/* Completed Call Row */}
-                            <tr
-                              className={`completed-call-row ${expandedCompletedRows[call.id] ? 'expanded' : ''}`}
-                              onClick={() => toggleCompletedRow(call.id)}
-                              style={{ cursor: 'pointer' }}
-                            >
-                              {completedColumns.map(col => (
-                                <td key={col.key} data-label={col.label}>
-                                  {col.render ? col.render(call[col.key], call) : call[col.key]}
-                                </td>
-                              ))}
-                            </tr>
-                            {/* Expanded Actions Row */}
-                            {expandedCompletedRows[call.id] && (
-                              <tr className="completed-actions-row">
-                                <td colSpan={completedColumns.length}>
-                                  <div className="completed-actions-container">
-                                    <button
-                                      className="btn btn-sm btn-outline"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenInspectionSummaryModal(call);
-                                      }}
-                                    >
-                                      View Full Inspection Summary
-                                    </button>
-                                    <button
-                                      className="btn btn-sm btn-outline"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleDownloadIC(call);
-                                      }}
-                                    >
-                                      Download Inspection Certificate (IC)
-                                    </button>
-                                    <button
-                                      className="btn btn-sm btn-outline"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleDownloadInspectionDocuments(call);
-                                      }}
-                                    >
-                                      Download Inspection Documents
-                                    </button>
-                                    <button
-                                      className="btn btn-sm btn-outline"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        handleOpenICCorrectionModal(call);
-                                      }}
-                                    >
-                                      Request IC Correction
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            )}
-                          </React.Fragment>
+                        paginatedCompletedCalls.map((call) => (
+                          <tr
+                            key={call.id}
+                            className="completed-call-row"
+                          >
+                            {completedColumns.map(col => (
+                              <td
+                                key={col.key}
+                                data-label={col.label}
+                                style={{
+                                  width: col.width || undefined,
+                                  minWidth: col.width || undefined
+                                }}
+                              >
+                                {col.render ? col.render(call[col.key], call) : call[col.key]}
+                              </td>
+                            ))}
+                          </tr>
                         ))
                       )}
                     </tbody>
                   </table>
                 </div>
               </div>
+
+              {/* Pagination Controls */}
+              {filteredAndSortedCompletedCalls.length > 0 && (
+                <div className="table-pagination" style={{ marginTop: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderTop: '1px solid #e5e7eb' }}>
+                  <div className="pagination-info" style={{ fontSize: '14px', color: '#6b7280' }}>
+                    Showing {((completedCallsCurrentPage - 1) * completedCallsPageSize) + 1} to {Math.min(completedCallsCurrentPage * completedCallsPageSize, filteredAndSortedCompletedCalls.length)} of {filteredAndSortedCompletedCalls.length} entries
+                  </div>
+                  <div className="pagination-controls" style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      disabled={completedCallsCurrentPage === 1}
+                      onClick={() => setCompletedCallsCurrentPage(completedCallsCurrentPage - 1)}
+                    >
+                      Previous
+                    </button>
+                    <span style={{ fontSize: '14px', color: '#6b7280' }}>
+                      Page {completedCallsCurrentPage} of {completedCallsTotalPages}
+                    </span>
+                    <button
+                      className="btn btn-sm btn-outline"
+                      disabled={completedCallsCurrentPage === completedCallsTotalPages}
+                      onClick={() => setCompletedCallsCurrentPage(completedCallsCurrentPage + 1)}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </>
           )}
 
           {/* 4. Calibration & Approval (Combined) */}
           {activeTab === 'calibration-approval' && (
-            <>
-              <div className="vendor-section-header">
-                <div>
-                  <h3 className="vendor-section-header-title">
-                    Calibration &amp; Approval Records Management
-                  </h3>
-                  {/* <p className="vendor-section-header-desc">
-                    Manage calibration and approval documents for {VENDOR_PRODUCT_TYPE}. Compliance status controls inspection call eligibility.
-                  </p> */}
-                </div>
-              </div>
-
-              {/* Full Calibration View with All Items */}
+            isCalibrationLoading ? (
+              <div className="loading-message">Loading calibration records...</div>
+            ) : (
               <>
-                {/* Overall Compliance Status Banner */}
-                {/* <div className={`compliance-banner compliance-${overallCompliance.status.toLowerCase().replace(' ', '-')}`}>
-                    <div className="compliance-banner-content">
-                      <div className="compliance-status-icon">
-                        {overallCompliance.status === 'Compliant' && '✓'}
-                        {overallCompliance.status === 'Partially Compliant' && '⚠'}
-                        {overallCompliance.status === 'Non-Compliant' && '✗'}
-                      </div>
-                      <div className="compliance-status-info">
-                        <h4 className="compliance-status-title">
-                          Inspection Call Eligibility: {overallCompliance.canRaiseInspectionCall ? 'Eligible' : 'Blocked'}
-                        </h4>
-                        <p className="compliance-status-message">{overallCompliance.message}</p>
-                      </div>
-                    </div>
-                    <div className="compliance-stats">
-                      {overallCompliance.totalExpired > 0 && (
-                        <span className="compliance-stat expired">
-                          {overallCompliance.totalExpired} Expired
-                        </span>
-                      )}
-                      {overallCompliance.totalExpiring > 0 && (
-                        <span className="compliance-stat expiring">
-                          {overallCompliance.totalExpiring} Expiring Soon
-                        </span>
-                      )}
-                    </div>
-                  </div> */}
+                {allCalibrationItems.length === 0 ? (
+                  <InitialCalibrationRegistration
+                    vendorCode={user.userName}
+                    onSubmit={async (payload) => {
+                      setIsLoading(true);
+                      try {
+                        payload.vendorCode = user.userName;
+                        const response = await vendorCalibrationService.submitBulkRegistration(payload);
+                        if (response && response.success) {
+                          // Refresh data from backend to populate lists
+                          const freshData = await vendorCalibrationService.getCalibrationsByVendor(user.userName);
+                          if (freshData && freshData.success) {
+                            const items = freshData.data || [];
+                            setInstrumentItems(items.filter(i => i.category === 'Instrument'));
+                            setApprovalItems(items.filter(i => i.category === 'Document'));
+                            setGaugeItems(items.filter(i => i.category === 'Gauge'));
+                          } else {
+                            // Fallback local mapping if fetch fails
+                            const newItems = payload.items.map(item => ({
+                              id: `bulk-${Math.random().toString(36).substr(2, 9)}`,
+                              ...item,
+                              valid_till: item.calibrationDueDate,
+                              calibration_due_date: item.calibrationDueDate,
+                              instrument_name: item.instrumentName,
+                              serial_number: item.serialNumber,
+                              calibration_certificate_no: item.calibrationCertificateNo,
+                              calibration_date: item.calibrationDate,
+                              certifying_lab_name: item.certifyingLabName,
+                              accreditation_agency: item.accreditationAgency,
+                              make_model: item.makeModel,
+                              master_equip_no_cert_validity: item.masterEquipNoCertValidity,
+                              master_equip_nabl_details: item.masterEquipNablDetails,
+                              notification_days: item.notificationDays,
+                              approval_document_name: item.instrumentName,
+                              document_number: item.serialNumber,
+                              gauge_description: item.instrumentName,
+                              gauge_sr_no: item.serialNumber
+                            }));
+                            setInstrumentItems(prev => [...prev, ...newItems.filter(i => i.category === 'Instrument')]);
+                            setApprovalItems(prev => [...prev, ...newItems.filter(i => i.category === 'Document')]);
+                            setGaugeItems(prev => [...prev, ...newItems.filter(i => i.category === 'Gauge')]);
+                          }
 
-                {/* Expiry Reminders Section */}
-                {overallCompliance.totalExpiring > 0 && (
-                  <div className="expiry-reminders-section">
-                    <h4 className="expiry-reminders-title">⏰ Upcoming Expiry Reminders</h4>
-                    <div className="expiry-reminders-list">
-                      {[
-                        ...instrumentItems.filter(i => {
-                          const days = getDaysUntilExpiry(i.calibration_due_date);
-                          return days >= 0 && days <= (i.notification_days || 30);
-                        }).map(i => ({ type: 'Instrument', name: i.instrument_name, serial: i.serial_number, dueDate: i.calibration_due_date })),
-                        ...approvalItems.filter(a => {
-                          const days = getDaysUntilExpiry(a.valid_till);
-                          return days >= 0 && days <= (a.notification_days || 30);
-                        }).map(a => ({ type: 'Approval', name: a.approval_document_name, serial: a.document_number, dueDate: a.valid_till })),
-                        ...gaugeItems.filter(g => {
-                          const days = getDaysUntilExpiry(g.calibration_due_date);
-                          return days >= 0 && days <= (g.notification_days || 30);
-                        }).map(g => ({ type: 'Gauge', name: g.gauge_description, serial: g.gauge_sr_no, dueDate: g.calibration_due_date }))
-                      ].map((item, idx) => (
-                        <div key={idx} className="expiry-reminder-item">
-                          <span className="expiry-reminder-type">{item.type}</span>
-                          <span className="expiry-reminder-name">{item.name} ({item.serial})</span>
-                          <span className="expiry-reminder-days">
-                            {getDaysUntilExpiry(item.dueDate)} days left
-                          </span>
-                          <span className="expiry-reminder-date">Due: {formatDate(item.dueDate)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
+                          // Clear localStorage and IndexedDB drafts
+                          const vCode = user.userName;
+                          localStorage.removeItem(`initialCalibrationDraft_${vCode}`);
+                          localStorage.removeItem(`initialCalibrationDraft_fileName_${vCode}`);
+                          localStorage.removeItem('initialCalibrationDraft');
+                          localStorage.removeItem('initialCalibrationDraft_fileName');
+                          localStorage.removeItem('initialCalibrationDraft_fileBase64');
 
-                {/* Section Title */}
-                <div className="calibration-section-title">
-                  {/* <h4>Required Documents & Equipment for {VENDOR_PRODUCT_TYPE}</h4> */}
-                  <p>All instruments, approvals, and gauges with calibration and validity details</p>
-                </div>
+                          try {
+                            const idbRequest = indexedDB.open('CalibrationDraftDB', 1);
+                            idbRequest.onsuccess = (e) => {
+                              const db = e.target.result;
+                              if (db.objectStoreNames.contains('drafts')) {
+                                const tx = db.transaction('drafts', 'readwrite');
+                                const store = tx.objectStore('drafts');
+                                store.delete(`initialCalibrationDraft_fileBase64_${vCode}`);
+                              }
+                            };
+                          } catch (err) {
+                            console.error('Failed to clear IndexedDB draft file:', err);
+                          }
 
-                {/* ========== INSTRUMENTS SECTION ========== */}
-                <div className="calibration-full-section">
-                  <div className="calibration-section-header">
-                    <div className="calibration-section-header-left">
-                      <h4 className="calibration-section-heading">📏 Calibration – Instruments</h4>
-                      <p className="calibration-section-subtitle">Instrument / Machine calibration details with validity tracking</p>
-                    </div>
-                    <div className="calibration-section-header-right">
-                      <span className="section-record-count">{instrumentItems.length} Total Records</span>
-                      <button className="btn btn-sm btn-primary" onClick={() => handleOpenInstrumentModal()}>
-                        + Add Instrument
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Requirements Summary */}
-                  <div className="requirements-summary-row">
-                    {complianceStatus.instruments.map((cat, idx) => (
-                      <div key={idx} className={`requirement-chip ${cat.status.toLowerCase().replace(' ', '-')}`}>
-                        <span className="requirement-chip-name">
-                          {cat.category}{cat.mandatory && <span className="mandatory-badge">*</span>}
-                        </span>
-                        <span className="requirement-chip-count">{cat.validCount}/{cat.minRequired}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Full Items Table */}
-                  <DataTable
-                    columns={calibrationInstrumentColumns}
-                    data={instrumentItems}
-                    onRowClick={(row) => handleOpenInstrumentModal(row)}
-                    selectable={false}
-                    selectedRows={[]}
-                    onSelectionChange={() => { }}
+                          showNotification('Initial calibration registration complete! Dashboard unlocked.', 'success');
+                        } else {
+                          showNotification(response.error || 'Failed to complete registration.', 'error');
+                        }
+                      } catch (error) {
+                        console.error('Error submitting registration:', error);
+                        showNotification(error.message || 'An error occurred during submission.', 'error');
+                      } finally {
+                        setIsLoading(false);
+                      }
+                    }}
+                    isLoading={isLoading}
                   />
-                </div>
-
-                {/* ========== APPROVALS SECTION ========== */}
-                <div className="calibration-full-section">
-                  <div className="calibration-section-header">
-                    <div className="calibration-section-header-left">
-                      <h4 className="calibration-section-heading">📄 Calibration – Approvals</h4>
-                      <p className="calibration-section-subtitle">RDSO Approval, ISO Certificate & other mandatory documents</p>
-                    </div>
-                    <div className="calibration-section-header-right">
-                      <span className="section-record-count">{approvalItems.length} Total Records</span>
-                      <button className="btn btn-sm btn-primary" onClick={() => handleOpenApprovalModal()}>
-                        + Add Approval
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Requirements Summary */}
-                  <div className="requirements-summary-row">
-                    {complianceStatus.approvals.map((cat, idx) => (
-                      <div key={idx} className={`requirement-chip ${cat.status.toLowerCase().replace(' ', '-')}`}>
-                        <span className="requirement-chip-name">
-                          {cat.category}{cat.mandatory && <span className="mandatory-badge">*</span>}
-                        </span>
-                        <span className="requirement-chip-count">{cat.validCount}/{cat.minRequired}</span>
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* Full Items Table */}
-                  <DataTable
-                    columns={approvalsColumns}
-                    data={approvalItems}
-                    onRowClick={(row) => handleOpenApprovalModal(row)}
-                    selectable={false}
-                    selectedRows={[]}
-                    onSelectionChange={() => { }}
-                  />
-                </div>
-
-                {/* ========== GAUGES SECTION ========== */}
-                {complianceStatus.gauges.length > 0 && (
-                  <div className="calibration-full-section">
-                    <div className="calibration-section-header">
-                      <div className="calibration-section-header-left">
-                        <h4 className="calibration-section-heading">🔧 Calibration – Gauges</h4>
-                        <p className="calibration-section-subtitle">Go/No-Go Gauges, Profile Gauges & calibration status</p>
-                      </div>
-                      <div className="calibration-section-header-right">
-                        <span className="section-record-count">{gaugeItems.length} Total Records</span>
-                        <button className="btn btn-sm btn-primary" onClick={() => handleOpenGaugeModal()}>
-                          + Add Gauge
-                        </button>
+                ) : (
+                  <>
+                    <div className="vendor-section-header">
+                      <div>
+                        <h3 className="vendor-section-header-title">
+                          Calibration &amp; Approval Records Management
+                        </h3>
                       </div>
                     </div>
 
-                    {/* Requirements Summary */}
-                    <div className="requirements-summary-row">
-                      {complianceStatus.gauges.map((cat, idx) => (
-                        <div key={idx} className={`requirement-chip ${cat.status.toLowerCase().replace(' ', '-')}`}>
-                          <span className="requirement-chip-name">
-                            {cat.category}{cat.mandatory && <span className="mandatory-badge">*</span>}
-                          </span>
-                          <span className="requirement-chip-count">{cat.validCount}/{cat.minRequired}</span>
+                    {/* Expiry Reminders Section */}
+                    {overallCompliance.totalExpiring > 0 && (
+                      <div className="expiry-reminders-section-cards">
+                        <h4 className="expiry-reminders-title-cards">⏰ Upcoming Expiry Reminders</h4>
+                        <div className="expiry-reminders-grid">
+                          {[
+                            ...instrumentItems.filter(i => {
+                              const days = getDaysUntilExpiry(i.calibration_due_date);
+                              return days >= 0 && days <= (i.notification_days || 30);
+                            }).map(i => ({
+                              ...i,
+                              type: 'Instrument',
+                              name: i.instrument_name,
+                              serial: i.serial_number,
+                              dueDate: i.calibration_due_date
+                            })),
+                            ...approvalItems.filter(a => {
+                              const days = getDaysUntilExpiry(a.valid_till);
+                              return days >= 0 && days <= (a.notification_days || 30);
+                            }).map(a => ({
+                              ...a,
+                              type: 'Approval',
+                              name: a.approval_document_name,
+                              serial: a.document_number,
+                              dueDate: a.valid_till
+                            })),
+                            ...gaugeItems.filter(g => {
+                              const days = getDaysUntilExpiry(g.calibration_due_date);
+                              return days >= 0 && days <= (g.notification_days || 30);
+                            }).map(g => ({
+                              ...g,
+                              type: 'Gauge',
+                              name: g.gauge_description,
+                              serial: g.gauge_sr_no,
+                              dueDate: g.calibration_due_date
+                            }))
+                          ].map((item, idx) => {
+                            const daysLeft = getDaysUntilExpiry(item.dueDate);
+                            const daysLeftClass = daysLeft <= 7 ? 'days-critical' : (daysLeft <= 15 ? 'days-warning' : 'days-info');
+                            return (
+                              <div
+                                key={idx}
+                                className={`expiry-reminder-card type-${item.type.toLowerCase()}`}
+                                onClick={() => handleOpenExpiryDetailModal(item)}
+                                title={`${item.name} (${item.serial || 'No Serial'})`}
+                              >
+                                <div className="card-badge-header">
+                                  <span className={`card-badge-type ${item.type.toLowerCase()}`}>{item.type}</span>
+                                  <span className={`card-badge-days ${daysLeftClass}`}>{daysLeft}d left</span>
+                                </div>
+                                <h5 className="card-item-name">{item.name}</h5>
+                                <div className="card-item-details">
+                                  <span className="card-detail-sn" title={`Serial/Doc No: ${item.serial || 'N/A'}`}>
+                                    S/N: {item.serial || 'N/A'}
+                                  </span>
+                                  <span className="card-detail-due">
+                                    Due: {formatDate(item.dueDate)}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
                         </div>
-                      ))}
+                      </div>
+                    )}
+
+                    {/* Section Title */}
+                    <div className="calibration-section-title">
+                      <p>All instruments, approvals, and gauges with calibration and validity details</p>
                     </div>
 
-                    {/* Full Items Table */}
-                    <DataTable
-                      columns={gaugesColumns}
-                      data={gaugeItems}
-                      onRowClick={(row) => handleOpenGaugeModal(row)}
-                      selectable={false}
-                      selectedRows={[]}
-                      onSelectionChange={() => { }}
-                    />
-                  </div>
-                )}
+                    {/* ========== UNIFIED CALIBRATION & APPROVALS SECTION ========== */}
+                    <div className="calibration-full-section">
+                      <div className="calibration-section-header">
+                        <div className="calibration-section-header-left">
+                          <h4 className="calibration-section-heading">📏 Calibration &amp; Approvals Registry</h4>
+                          <p className="calibration-section-subtitle">Unified registry of all instruments, approvals, and gauges with validity tracking</p>
+                        </div>
+                        <div className="calibration-section-header-right">
+                          <span className="section-record-count">{allCalibrationItems.length} Total Records</span>
+                          <button className="btn btn-sm btn-primary" onClick={() => handleOpenInstrumentModal()}>
+                            + Register Calibration / Doc
+                          </button>
+                        </div>
+                      </div>
 
-                <p className="mandatory-note">
-                  <span className="mandatory-badge">*</span> Mandatory categories must be complete with valid certificates to raise inspection calls.
-                </p>
+                      {/* Unified Items Table */}
+                      <DataTable
+                        columns={unifiedCalibrationColumns}
+                        data={allCalibrationItems}
+                        onRowClick={(row) => handleOpenInstrumentModal(row)}
+                        selectable={false}
+                        selectedRows={[]}
+                        onSelectionChange={() => { }}
+                      />
+                    </div>
+
+                    <p className="mandatory-note">
+                      <span className="mandatory-badge">*</span> Mandatory categories must be complete with valid certificates to raise inspection calls.
+                    </p>
+                  </>
+                )}
               </>
-            </>
+            )
           )}
 
           {/* 7. Raising an Inspection Call */}
@@ -3167,153 +5729,46 @@ const VendorDashboardPage = ({ onBack }) => {
                 inventoryEntries={inventoryEntries}
                 availableHeatNumbers={availableHeatNumbers}
                 vendorId={currentUser.id}
+                vendorCode={user?.userName || ''}
+                existingCalls={[...requestedCalls, ...completedCalls]}
                 onSubmit={handleSubmitInspectionRequest}
                 isLoading={isLoading}
+                completeDiversionSrNos={completeDiversionSrNos}
               />
             </>
           )}
 
           {/* 8. Payment Details Updating Module */}
           {activeTab === 'payment-module' && (
-            <>
-              <div className="vendor-section-header">
-                <div>
-                  <h3 className="vendor-section-header-title">Payment Details Updating Module</h3>
-                  <p className="vendor-section-header-desc">
-                    View and manage inspection calls requiring payment (Cancelled/Rejected/Advance Payment).
-                  </p>
-                </div>
-              </div>
-
-              {/* Payment Filters */}
-              <div className="payment-filters">
-                <div className="payment-filter-group">
-                  <label className="payment-filter-label">Status Filter:</label>
-                  <select
-                    className="payment-filter-select"
-                    value={paymentStatusFilter}
-                    onChange={(e) => setPaymentStatusFilter(e.target.value)}
-                  >
-                    <option value="all">All Statuses</option>
-                    <option value="Payment Pending">Payment Pending</option>
-                    <option value="Payment Pending for Approval">Pending for Approval</option>
-                    <option value="Approved by RITES Finance">Approved by RITES</option>
-                    <option value="Not Approved by RITES Finance">Not Approved</option>
-                  </select>
-                </div>
-                <div className="payment-filter-group">
-                  <label className="payment-filter-checkbox">
-                    <input
-                      type="checkbox"
-                      checked={showOldApproved}
-                      onChange={(e) => setShowOldApproved(e.target.checked)}
-                    />
-                    Show approved calls older than 30 days
-                  </label>
-                </div>
-              </div>
-
-              {/* Payment Status Summary Cards */}
-              <div className="payment-summary-cards">
-                {[
-                  { status: 'Payment Pending', label: 'Payment Pending', color: '#dc2626' },
-                  { status: 'Payment Pending for Approval', label: 'Pending Approval', color: '#f59e0b' },
-                  { status: 'Approved by RITES Finance', label: 'Approved', color: '#16a34a' },
-                  { status: 'Not Approved by RITES Finance', label: 'Not Approved', color: '#7c3aed' }
-                ].map(({ status, label, color }) => (
-                  <div
-                    key={status}
-                    className={`payment-summary-card ${paymentStatusFilter === status ? 'active' : ''}`}
-                    onClick={() => setPaymentStatusFilter(paymentStatusFilter === status ? 'all' : status)}
-                    style={{ borderColor: color }}
-                  >
-                    <span className="payment-summary-count" style={{ color }}>
-                      {paymentItems.filter(i => i.payment_status === status).length}
-                    </span>
-                    <span className="payment-summary-label">{label}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Payment Table */}
-              <DataTable
-                columns={paymentColumns}
-                data={filteredPaymentItems}
-                onRowClick={(row) => {
-                  setSelectedPaymentCall(row);
-                  handleOpenPaymentModal(row);
-                }}
-                selectable={false}
-                selectedRows={[]}
-                onSelectionChange={() => { }}
-              />
-
-              {/* Selected Payment Details */}
-              {selectedPaymentCall && (
-                <div className="payment-details-card">
-                  <div className="payment-details-header">
-                    <h4>Payment Details - {selectedPaymentCall.call_no}</h4>
-                    <button className="btn btn-sm btn-outline" onClick={() => setSelectedPaymentCall(null)}>
-                      Close
-                    </button>
-                  </div>
-                  <div className="payment-details-grid">
-                    <div className="payment-detail-item">
-                      <span className="payment-detail-label">Charge Type</span>
-                      <span className="payment-detail-value">{selectedPaymentCall.charge_type}</span>
-                    </div>
-                    <div className="payment-detail-item">
-                      <span className="payment-detail-label">Base Amount</span>
-                      <span className="payment-detail-value">₹{selectedPaymentCall.base_payable_amount?.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="payment-detail-item">
-                      <span className="payment-detail-label">GST (18%)</span>
-                      <span className="payment-detail-value">₹{selectedPaymentCall.gst?.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="payment-detail-item">
-                      <span className="payment-detail-label">Total Payable</span>
-                      <span className="payment-detail-value payment-total">₹{selectedPaymentCall.total_payable_amount?.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="payment-detail-item full-width">
-                      <span className="payment-detail-label">Bank Account Details</span>
-                      <span className="payment-detail-value">{selectedPaymentCall.bank_account_details}</span>
-                    </div>
-                    {selectedPaymentCall.rejection_reason && (
-                      <div className="payment-detail-item full-width rejection">
-                        <span className="payment-detail-label">Rejection Reason</span>
-                        <span className="payment-detail-value">{selectedPaymentCall.rejection_reason}</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="payment-details-actions">
-                    {selectedPaymentCall.payment_status === 'Payment Pending' && (
-                      <button className="btn btn-primary" onClick={() => handleOpenPaymentModal(selectedPaymentCall)}>
-                        Enter Payment Details
-                      </button>
-                    )}
-                    {selectedPaymentCall.payment_status === 'Not Approved by RITES Finance' && (
-                      <button className="btn btn-primary" onClick={() => handleOpenPaymentModal(selectedPaymentCall)}>
-                        Update Payment Details
-                      </button>
-                    )}
-                  </div>
-                </div>
-              )}
-            </>
+            <PaymentDetailsDashboard
+              plantId={sessionStorage.getItem('plantId') || ''}
+              vendorCode={user?.userName || sessionStorage.getItem('vendorCode') || ''}
+              vendorName={user?.vendorName || ''}
+            />
           )}
 
           {/* 9. New Inventory Entry */}
           {activeTab === 'inventory-entry' && (
             <>
               {/* List of Entries Section */}
-              <div className="vendor-section-header">
+              <div className="vendor-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
                 <div>
                   <h3 className="vendor-section-header-title">Inventory - List of Entries</h3>
-                  <p className="vendor-section-header-desc">
+                  <p className="vendor-section-header-desc" style={{ margin: 0 }}>
                     Data entered during form with Quantity Offered for Inspection and Quantity left for inspection.
                     Status: Fresh, Inspection Requested, Under Inspection, Partially Inspected, Exhausted.
                   </p>
                 </div>
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    setEditingInventoryEntry(null);
+                    setIsInventoryModalOpen(true);
+                  }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '6px', height: '40px', padding: '0 16px', whiteSpace: 'nowrap' }}
+                >
+                  + Add New Inventory Entry
+                </button>
               </div>
 
               <DataTable
@@ -3324,29 +5779,6 @@ const VendorDashboardPage = ({ onBack }) => {
                 selectedRows={[]}
                 onSelectionChange={() => { }}
               />
-
-              {/* New Entry Form Section */}
-              <div className="inventory-form-section">
-                <div className="inventory-form-header">
-                  <h4 className="inventory-form-title">
-                    {editingInventoryEntry ? 'Edit Inventory Entry' : 'Add New Inventory Entry'}
-                  </h4>
-                  <p className="inventory-form-subtitle">
-                    {editingInventoryEntry
-                      ? `Updating entry for Heat Number: ${editingInventoryEntry.heatNumber}`
-                      : 'Fill in the details below to add a new material entry'
-                    }
-                  </p>
-                </div>
-
-                <NewInventoryEntryForm
-                  inventoryEntries={inventoryEntries}
-                  editData={editingInventoryEntry}
-                  onCancel={() => setEditingInventoryEntry(null)}
-                  onSubmit={handleInventorySubmit}
-                  isLoading={isLoading}
-                />
-              </div>
             </>
           )}
 
@@ -3399,6 +5831,25 @@ const VendorDashboardPage = ({ onBack }) => {
               )}
             </>
           )}
+
+          {/* 11. Material Diversion */}
+          {activeTab === 'material-diversion' && (
+            <div className="material-diversion-tab-wrapper">
+              <MaterialDiversionPage />
+            </div>
+          )}
+
+          {/* 12. Feedback System */}
+          {activeTab === 'feedback-system' && (
+            <div className="feedback-module-wrapper">
+              <div className="vendor-section-header">
+                <div>
+                  <h3 className="vendor-section-header-title">Feedback System</h3>
+                </div>
+              </div>
+              <VendorFeedbackModule />
+            </div>
+          )}
         </div>
       </div>
 
@@ -3411,49 +5862,403 @@ const VendorDashboardPage = ({ onBack }) => {
         onSubmit={handleSubmitInstrument}
         masterData={CALIBRATION_MASTER_DATA}
         editData={editingInstrument}
+        plants={vendorPlants}
         isLoading={isLoading}
       />
 
-      {/* Approval Form Modal */}
-      <ApprovalForm
-        isOpen={isApprovalModalOpen}
-        onClose={handleCloseApprovalModal}
-        onSubmit={handleSubmitApproval}
-        masterData={CALIBRATION_MASTER_DATA}
-        editData={editingApproval}
-        isLoading={isLoading}
-      />
-
-      {/* Gauge Form Modal */}
-      <GaugeForm
-        isOpen={isGaugeModalOpen}
-        onClose={handleCloseGaugeModal}
-        onSubmit={handleSubmitGauge}
-        masterData={CALIBRATION_MASTER_DATA}
-        editData={editingGauge}
-        isLoading={isLoading}
-      />
-
-      {/* ============ PAYMENT FORM MODAL ============ */}
-      <PaymentForm
-        isOpen={isPaymentModalOpen}
-        onClose={handleClosePaymentModal}
-        onSubmit={handleSubmitPayment}
-        masterData={PAYMENT_MASTER_DATA}
-        editData={editingPayment}
-        isLoading={isLoading}
-      />
-
-      {/* ============ RAISE INSPECTION REQUEST MODAL ============ */}
-      {isInspectionModalOpen && (
-        <div className="modal-overlay" onClick={handleCloseInspectionModal}>
-          <div className="modal raise-inspection-modal" onClick={(e) => e.stopPropagation()}>
+      {/* ============ EXPIRY REMINDER DETAIL MODAL ============ */}
+      {isExpiryDetailModalOpen && selectedExpiryItem && (
+        <div className="modal-overlay" onClick={handleCloseExpiryDetailModal}>
+          <div className="modal expiry-detail-modal" onClick={(e) => e.stopPropagation()}>
+            <style>{`
+              .expiry-detail-modal {
+                max-width: 650px !important;
+                border-radius: 16px !important;
+                overflow: hidden !important;
+                box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25) !important;
+                border: 1px solid #cbd5e1 !important;
+                background-color: #f8fafc !important;
+                font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important;
+              }
+              .expiry-detail-modal .modal-header {
+                background: linear-gradient(135deg, #1e3a5f, #0f172a) !important;
+                padding: 16px 24px !important;
+                display: flex !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+              }
+              .expiry-detail-modal .modal-title {
+                font-size: 16px !important;
+                font-weight: 600 !important;
+                color: #ffffff !important;
+                margin: 0 !important;
+                display: flex !important;
+                align-items: center !important;
+                gap: 8px !important;
+              }
+              .expiry-detail-modal .modal-close {
+                font-size: 24px !important;
+                color: rgba(255, 255, 255, 0.7) !important;
+                background: transparent !important;
+                border: none !important;
+                cursor: pointer !important;
+                line-height: 1 !important;
+                transition: color 0.2s !important;
+              }
+              .expiry-detail-modal .modal-close:hover {
+                color: #ffffff !important;
+              }
+              .expiry-detail-modal .modal-body {
+                padding: 24px !important;
+                background-color: #f8fafc !important;
+              }
+              .expiry-detail-modal .detail-section {
+                background: #ffffff !important;
+                border: 1px solid #e2e8f0 !important;
+                border-radius: 12px !important;
+                padding: 20px !important;
+                margin-bottom: 20px !important;
+                box-shadow: 0 1px 3px rgba(0, 0, 0, 0.02) !important;
+              }
+              .expiry-detail-modal .detail-section-title {
+                font-size: 13px !important;
+                font-weight: 700 !important;
+                text-transform: uppercase !important;
+                letter-spacing: 0.5px !important;
+                color: #475569 !important;
+                border-bottom: 1px solid #f1f5f9 !important;
+                padding-bottom: 10px !important;
+                margin-top: 0 !important;
+                margin-bottom: 16px !important;
+                display: flex !important;
+                align-items: center !important;
+                gap: 6px !important;
+              }
+              .expiry-detail-modal .expiry-detail-grid {
+                display: grid !important;
+                grid-template-columns: repeat(2, 1fr) !important;
+                gap: 16px 24px !important;
+              }
+              .expiry-detail-modal .detail-row {
+                display: flex !important;
+                flex-direction: column !important;
+                align-items: flex-start !important;
+                justify-content: flex-start !important;
+                padding: 4px 0 !important;
+                border-bottom: none !important;
+                font-size: 13.5px !important;
+              }
+              .expiry-detail-modal .detail-row.full-width {
+                grid-column: span 2 !important;
+              }
+              .expiry-detail-modal .detail-label {
+                color: #64748b !important;
+                font-weight: 500 !important;
+                text-transform: none !important; /* Override global uppercase leak */
+                letter-spacing: normal !important;
+                font-size: 12.5px !important;
+                margin-bottom: 4px !important;
+                min-width: auto !important;
+                text-align: left !important;
+              }
+              .expiry-detail-modal .detail-value {
+                color: #1e293b !important;
+                font-weight: 600 !important;
+                text-align: left !important;
+                flex: none !important;
+                padding-left: 0 !important;
+                font-size: 14px !important;
+              }
+              .expiry-detail-modal .modal-footer {
+                background-color: #f1f5f9 !important;
+                border-top: 1px solid #e2e8f0 !important;
+                padding: 16px 24px !important;
+                display: flex !important;
+                justify-content: flex-end !important;
+                gap: 12px !important;
+              }
+              .expiry-detail-modal .btn {
+                height: 38px !important;
+                padding: 0 18px !important;
+                font-size: 13px !important;
+                font-weight: 600 !important;
+                border-radius: 8px !important;
+                cursor: pointer !important;
+                transition: all 0.2s !important;
+                display: inline-flex !important;
+                align-items: center !important;
+                justify-content: center !important;
+                gap: 6px !important;
+              }
+              .expiry-detail-modal .btn-primary {
+                background: linear-gradient(135deg, #1e3a5f, #0f172a) !important;
+                color: #ffffff !important;
+                border: none !important;
+              }
+              .expiry-detail-modal .btn-primary:hover {
+                transform: translateY(-1px) !important;
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06) !important;
+              }
+              .expiry-detail-modal .btn-outline {
+                background: #ffffff !important;
+                color: #475569 !important;
+                border: 1px solid #cbd5e1 !important;
+              }
+              .expiry-detail-modal .btn-outline:hover {
+                background: #f8fafc !important;
+                border-color: #94a3b8 !important;
+                color: #1e293b !important;
+              }
+              .expiry-detail-modal::-webkit-scrollbar {
+                width: 6px !important;
+              }
+              .expiry-detail-modal::-webkit-scrollbar-track {
+                background: #f1f5f9 !important;
+              }
+              .expiry-detail-modal::-webkit-scrollbar-thumb {
+                background: #cbd5e1 !important;
+                border-radius: 3px !important;
+              }
+              .expiry-detail-modal::-webkit-scrollbar-thumb:hover {
+                background: #94a3b8 !important;
+              }
+            `}</style>
             <div className="modal-header">
-              <h3 className="modal-title">Raise Inspection Request</h3>
+              <h3 className="modal-title">
+                {selectedExpiryItem.type === 'Document' ? '📄 Document Approval Details' : (selectedExpiryItem.type === 'Gauge' ? '📐 Gauge Details' : '📏 Instrument Calibration Details')}
+              </h3>
+              <button className="modal-close" onClick={handleCloseExpiryDetailModal}>×</button>
+            </div>
+
+            <div className="modal-body" style={{ maxHeight: 'calc(100vh - 200px)', overflowY: 'auto', padding: '24px' }}>
+              <div className="view-details-grid">
+
+                {/* General Information */}
+                {/* General Information */}
+                <div className="detail-section" style={{ borderLeft: '4px solid #dc2626', background: '#fef2f2' }}>
+                  <h4 className="detail-section-title" style={{ color: '#991b1b', borderColor: '#fee2e2' }}>⚠️ Expiry & Validity Information</h4>
+                  <div className="expiry-detail-grid">
+                    <div className="detail-row">
+                      <span className="detail-label">Status:</span>
+                      <span className="detail-value" style={{ fontWeight: '700', color: '#dc2626' }}>
+                        Expiring in {getDaysUntilExpiry(selectedExpiryItem.dueDate)} Days
+                      </span>
+                    </div>
+                    <div className="detail-row">
+                      <span className="detail-label">Expiry / Due Date:</span>
+                      <span className="detail-value" style={{ fontWeight: '600', color: '#1f2937' }}>
+                        {formatDate(selectedExpiryItem.dueDate)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Registry Details */}
+                <div className="detail-section">
+                  <h4 className="detail-section-title">Record Details</h4>
+                  <div className="expiry-detail-grid">
+                    <div className="detail-row">
+                      <span className="detail-label">
+                        {selectedExpiryItem.type === 'Document' ? 'Document Type Name:' : (selectedExpiryItem.type === 'Gauge' ? 'Gauge Description:' : 'Instrument/Machine Name:')}
+                      </span>
+                      <span className="detail-value" style={{ fontWeight: '600', color: '#1e3a5f' }}>
+                        {selectedExpiryItem.name}
+                      </span>
+                    </div>
+
+                    {selectedExpiryItem.type !== 'Document' && (
+                      <div className="detail-row">
+                        <span className="detail-label">Make Model:</span>
+                        <span className="detail-value">
+                          {selectedExpiryItem.makeModel || selectedExpiryItem.make_model || 'N/A'}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedExpiryItem.type !== 'Document' && (
+                      <div className="detail-row">
+                        <span className="detail-label">
+                          {selectedExpiryItem.type === 'Gauge' ? 'Product Name:' : 'Capacity / Range:'}
+                        </span>
+                        <span className="detail-value">
+                          {selectedExpiryItem.capacity || selectedExpiryItem.capacity_range || 'N/A'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="detail-row">
+                      <span className="detail-label">
+                        {selectedExpiryItem.type === 'Document' ? 'Document Number:' : (selectedExpiryItem.type === 'Gauge' ? 'Gauge Serial Number:' : 'Serial Number:')}
+                      </span>
+                      <span className="detail-value" style={{ fontFamily: 'monospace', fontWeight: '600' }}>
+                        {selectedExpiryItem.serial || selectedExpiryItem.serialNumber || selectedExpiryItem.serial_number || 'N/A'}
+                      </span>
+                    </div>
+
+                    <div className="detail-row full-width">
+                      <span className="detail-label">Certificate / Document No:</span>
+                      <span className="detail-value">
+                        {selectedExpiryItem.calibrationCertificateNo || selectedExpiryItem.calibration_certificate_no || 'N/A'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Accreditation & Lab */}
+                <div className="detail-section">
+                  <h4 className="detail-section-title">Calibration / Authority Info</h4>
+                  <div className="expiry-detail-grid">
+                    <div className="detail-row">
+                      <span className="detail-label">
+                        {selectedExpiryItem.type === 'Document' ? 'Issue Date:' : 'Calibration Date:'}
+                      </span>
+                      <span className="detail-value">
+                        {formatDate(selectedExpiryItem.calibrationDate || selectedExpiryItem.calibration_date || selectedExpiryItem.date_of_issue)}
+                      </span>
+                    </div>
+
+                    <div className="detail-row">
+                      <span className="detail-label">
+                        {selectedExpiryItem.type === 'Document' ? 'Approving Authority:' : 'Calibrated By Laboratory:'}
+                      </span>
+                      <span className="detail-value">
+                        {selectedExpiryItem.certifyingLabName || selectedExpiryItem.certifying_lab_name || selectedExpiryItem.approving_authority || 'N/A'}
+                      </span>
+                    </div>
+
+                    {selectedExpiryItem.type !== 'Document' && (
+                      <div className="detail-row full-width">
+                        <span className="detail-label">Master Equipment: NABL Details:</span>
+                        <span className="detail-value">
+                          {selectedExpiryItem.masterEquipNablDetails || selectedExpiryItem.master_equip_nabl_details || 'N/A'}
+                        </span>
+                      </div>
+                    )}
+
+                    {selectedExpiryItem.type !== 'Document' && (
+                      <div className="detail-row full-width">
+                        <span className="detail-label">Master Equipment: Description, Lab ID No. , Calibration Certificate No, Validity UP to:</span>
+                        <span className="detail-value">
+                          {selectedExpiryItem.masterEquipNoCertValidity || selectedExpiryItem.master_equip_no_cert_validity || 'N/A'}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="detail-row">
+                      <span className="detail-label">Notification Days:</span>
+                      <span className="detail-value">
+                        {selectedExpiryItem.notificationDays || selectedExpiryItem.notification_days || 30} Days prior
+                      </span>
+                    </div>
+
+                    {selectedExpiryItem.usedFor && (
+                      <div className="detail-row">
+                        <span className="detail-label">Inspection Stages Used For:</span>
+                        <span className="detail-value">
+                          {Array.isArray(selectedExpiryItem.usedFor)
+                            ? selectedExpiryItem.usedFor.join(', ')
+                            : String(selectedExpiryItem.usedFor).split(',').join(', ')}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Certificate File */}
+                {selectedExpiryItem.certificateFilePath && (
+                  <div className="detail-section" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px', borderLeft: '4px solid #2563eb' }}>
+                    <div>
+                      <h5 style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#1f2937', fontWeight: '600' }}>📄 Calibration Certificate / File</h5>
+                      <span style={{ fontSize: '11px', color: '#6b7280' }}>Click to view the uploaded proof document</span>
+                    </div>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      onClick={() => {
+                        const url = vendorCalibrationService.getFileUrl(selectedExpiryItem.certificateFilePath);
+                        if (url) window.open(url, '_blank');
+                      }}
+                    >
+                      View Certificate
+                    </button>
+                  </div>
+                )}
+
+              </div>
+            </div>
+
+            <div className="modal-footer" style={{ borderTop: '1px solid #e5e7eb', padding: '16px 24px', display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+              <button
+                className="btn btn-primary"
+                onClick={() => {
+                  handleCloseExpiryDetailModal();
+                  handleOpenInstrumentModal(selectedExpiryItem);
+                }}
+              >
+                ✏️ Edit Record
+              </button>
+              <button className="btn btn-outline" onClick={handleCloseExpiryDetailModal}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ============ RAISE / MODIFY INSPECTION REQUEST MODAL ============ */}
+      {isInspectionModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal raise-inspection-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header" style={isModifyMode ? { background: 'linear-gradient(135deg, #f59e0b, #d97706)' } : (isViewOnlyMode ? { background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)' } : {})}>
+              <h3 className="modal-title">
+                {isViewOnlyMode ? `🔍 View Inspection Call Details — ${modifyingCall?.call_no}` : (isModifyMode ? `✏️ Modify Inspection Call — ${modifyingCall?.call_no}` : 'Raise Inspection Request')}
+              </h3>
               <button className="modal-close-btn" onClick={handleCloseInspectionModal}>×</button>
             </div>
             <div className="modal-body">
-              {selectedPOItem && (
+              {isModifyMode && modifyingCall && (
+                <div className="inspection-modal-info" style={{ background: '#fef3c7', borderLeft: '4px solid #f59e0b', marginBottom: 16 }}>
+                  <div className="inspection-info-row">
+                    <span className="info-label">⚠️ Modify Mode:</span>
+                    <span className="info-value" style={{ color: '#92400e', fontWeight: 600 }}>
+                      You are editing Call No: {modifyingCall.call_no}. Only changed fields will be updated.
+                    </span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">Stage:</span>
+                    <span className="info-value">{modifyingCall.stage}</span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">PO Number:</span>
+                    <span className="info-value">{modifyingCall.po_no}</span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">Current Status:</span>
+                    <span className="info-value">{modifyingCall.status}</span>
+                  </div>
+                </div>
+              )}
+              {isViewOnlyMode && modifyingCall && (
+                <div className="inspection-modal-info" style={{ background: '#dbeafe', borderLeft: '4px solid #3b82f6', marginBottom: 16 }}>
+                  <div className="inspection-info-row">
+                    <span className="info-label">🔍 View Mode:</span>
+                    <span className="info-value" style={{ color: '#1e3a8a', fontWeight: 600 }}>
+                      You are viewing details of Call No: {modifyingCall.call_no}. Form is read-only.
+                    </span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">Stage:</span>
+                    <span className="info-value">{modifyingCall.stage}</span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">PO Number:</span>
+                    <span className="info-value">{modifyingCall.po_no}</span>
+                  </div>
+                  <div className="inspection-info-row">
+                    <span className="info-label">Current Status:</span>
+                    <span className="info-value">{modifyingCall.status}</span>
+                  </div>
+                </div>
+              )}
+              {!isModifyMode && selectedPOItem && (
                 <div className="inspection-modal-info">
                   <div className="inspection-info-row">
                     <span className="info-label">PO Number:</span>
@@ -3475,20 +6280,64 @@ const VendorDashboardPage = ({ onBack }) => {
                   )}
                 </div>
               )}
-              <RaiseInspectionCallForm
-                selectedPO={selectedPOItem?.po}
-                selectedItem={selectedPOItem?.item}
-                selectedSubPO={selectedPOItem?.subPO}
-                inventoryEntries={inventoryEntries}
-                availableHeatNumbers={availableHeatNumbers}
-                vendorId={currentUser.id}
-                onSubmit={handleSubmitInspectionRequest}
-                isLoading={isLoading}
-              />
+              {(() => {
+                const _targetPoNo = selectedPOItem?.po?.po_no || selectedPOItem?.item?.po_no || '';
+                const _targetSrNo = selectedPOItem?.item?.po_serial_no || selectedPOItem?.item?.poSerialNo || '';
+                const activeRole = localStorage.getItem('activeRole') || '';
+                const isErcVendor = !activeRole || activeRole === 'Vendor' || activeRole === 'ERC Vendor' || activeRole === 'ERC_VENDOR' ||
+                  (selectedPOItem?.po?.item_category && (selectedPOItem.po.item_category.toLowerCase().includes('elastic rail') || selectedPOItem.po.item_category.toUpperCase().includes('ERC'))) ||
+                  (selectedPOItem?.item?.item_name && selectedPOItem.item.item_name.toLowerCase().includes('elastic rail'));
+
+                const _ACTIVE_STATUSES = new Set([
+                  'VERIFY_PO_DETAILS','CREATED','CALL_REGISTERED','IE_SCHEDULED',
+                  'CALL WITHHELD','RETURNED','RETURNED BY CALL DESK'
+                ]);
+
+                // For ERC vendors: Multiple Units / Places of Inspection must be able to raise inspection calls
+                // simultaneously for different PO Serial Numbers without blocking each other.
+                const _blockedCallTypes = isErcVendor ? new Set() : new Set(
+                  [...requestedCalls, ...completedCalls]
+                    .filter(c => {
+                      const callPoNo = c.poNo || c.po_no || '';
+                      const callSrNo = c.poSerialNo || c.po_serial_no || '';
+                      // Must match both PO Number and PO Serial Number strictly;
+                      // calls for different PO Serial Numbers or different POs will never block each other.
+                      if (!isMatchingPoNo(callPoNo, _targetPoNo) || !isMatchingSerialNo(callSrNo, _targetSrNo)) {
+                        return false;
+                      }
+                      const st = (c.workflowStatus || c.status || c.jobStatus || '').toUpperCase().trim();
+                      // Process (EP-) call with inspection initiated is under inspection: don't block a new Process call
+                      if (isProcessCallNo(c.callNo || c.call_no || c.icNumber) && PROCESS_INSPECTION_STARTED_STATUSES.has(st)) return false;
+                      return _ACTIVE_STATUSES.has(st);
+                    })
+                    .map(c => c.stage || '')
+                    .filter(Boolean)
+                );
+                return (
+                  <RaiseInspectionCallForm
+                    selectedPO={selectedPOItem?.po}
+                    selectedItem={selectedPOItem?.item}
+                    selectedSubPO={selectedPOItem?.subPO}
+                    inventoryEntries={inventoryEntries}
+                    availableHeatNumbers={availableHeatNumbers}
+                    vendorId={currentUser.id}
+                    vendorCode={user?.userName || ''}
+                    existingCalls={[...requestedCalls, ...completedCalls]}
+                    onSubmit={isViewOnlyMode ? handleCloseInspectionModal : (isModifyMode ? handleSubmitModifyRequest : handleSubmitInspectionRequest)}
+                    isLoading={isLoading}
+                    isModifyMode={isModifyMode}
+                    isViewMode={isViewOnlyMode}
+                    isErcVendor={isErcVendor}
+                    blockedCallTypes={_blockedCallTypes}
+                    completeDiversionSrNos={completeDiversionSrNos}
+                  />
+                );
+              })()}
             </div>
           </div>
         </div>
       )}
+
 
       {/* ============ ADD SUB PO MODAL ============ */}
       {isAddSubPOModalOpen && (
@@ -3670,7 +6519,7 @@ const VendorDashboardPage = ({ onBack }) => {
                     className="btn btn-primary"
                     onClick={(e) => {
                       e.preventDefault();
-                      alert('Rectification details updated successfully!');
+                      showNotification('Rectification details updated successfully!', 'success');
                       handleCloseRectificationModal();
                     }}
                   >
@@ -3994,6 +6843,808 @@ const VendorDashboardPage = ({ onBack }) => {
         </div>
       )}
 
+      {/* ============ INSPECTION CALL ACTIONS POPUP MODAL ============ */}
+      {isActionsModalOpen && selectedCallForActions && (() => {
+        const row = selectedCallForActions;
+        const workflowRequiredStatuses = [
+          'Call assigned to IE',
+          'Call Scheduled by IE',
+          'Under Inspection',
+          'Call Withheld',
+          'Inspection Completed & Pending for IC Issuance'
+        ];
+        const needsWorkflow = workflowRequiredStatuses.includes(row.status);
+        const isAllowed = ALLOWED_ACTION_STATUSES.includes(row.status);
+        const isScheduled = row.status === 'IE_SCHEDULED' || row.status === 'VERIFY_PO_DETAILS' || row.status === 'Call Scheduled by IE' || (row.status && row.status.toLowerCase().includes('scheduled'));
+
+        return (
+          <div className="modal-overlay" style={{ background: 'rgba(15, 23, 42, 0.45)', backdropFilter: 'blur(4px)' }} onClick={() => {
+            setIsActionsModalOpen(false);
+            setSelectedCallForActions(null);
+          }}>
+            <div className="modal actions-popup-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '650px', borderRadius: '20px', border: '1px solid rgba(226, 232, 240, 0.8)', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)' }}>
+              <div className="modal-header" style={{ padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', borderLeft: '4px solid #3b82f6' }}>
+                <div>
+                  <h3 className="modal-title" style={{ fontSize: '18px', fontWeight: '700', color: '#1e3a5f', margin: 0 }}>
+                    Inspection Call Control Panel
+                  </h3>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                    Quick actions and documentation utility for this inspection request.
+                  </p>
+                </div>
+                <button className="modal-close-btn" style={{ background: '#f1f5f9', border: 'none', borderRadius: '50%', width: '30px', height: '30px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', transition: 'all 0.2s' }} onClick={() => {
+                  setIsActionsModalOpen(false);
+                  setSelectedCallForActions(null);
+                }}>
+                  <svg style={{ width: '12px', height: '12px', color: '#64748b' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                </button>
+              </div>
+              <div className="modal-body" style={{ padding: '24px' }}>
+                {/* Details section */}
+                <div className="actions-modal-details-card" style={{
+                  background: 'linear-gradient(135deg, #f8fafc, #f1f5f9)',
+                  border: '1px solid #e2e8f0',
+                  borderRadius: '16px',
+                  padding: '20px',
+                  marginBottom: '24px',
+                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
+                }}>
+                  <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gap: '16px 20px'
+                  }}>
+                    {/* Call No */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="4" y1="9" x2="20" y2="9"></line><line x1="4" y1="15" x2="20" y2="15"></line><line x1="10" y1="3" x2="8" y2="21"></line><line x1="16" y1="3" x2="14" y2="21"></line></svg>
+                        Call No
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b', wordBreak: 'break-all' }}>{row.call_no}</span>
+                    </div>
+
+                    {/* Desired Date */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>
+                        Desired Date
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>{formatDate(row.desiredInspectionDate || row.call_date)}</span>
+                    </div>
+
+                    {/* Status */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
+                        Status
+                      </span>
+                      <div style={{ marginTop: '2px' }}>
+                        <StatusBadge status={row.status} />
+                      </div>
+                    </div>
+
+                    {/* Qty Offered */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="16.5" y1="9.4" x2="7.5" y2="4.21"></line><polygon points="12 22.08 12 12 3 6.92 3 17 12 22.08"></polygon><polygon points="12 22.08 12 12 21 6.92 21 17 12 22.08"></polygon><polygon points="12 12 3 6.92 12 1.84 21 6.92 12 12"></polygon><line x1="12" y1="22.08" x2="12" y2="12"></line></svg>
+                        Qty Offered
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>
+                        {row.quantity_offered} {row.uom || row.unit || ''}
+                      </span>
+                    </div>
+
+                    {/* IE Assigned */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle></svg>
+                        IE Assigned
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>{row.ieName || 'Not Assigned'}</span>
+                    </div>
+
+                    {/* Stage */}
+                    <div>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>
+                        Stage
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>{row.stage || 'N/A'}</span>
+                    </div>
+
+                    {/* Divider line spanning all columns */}
+                    <div style={{ gridColumn: 'span 3', borderTop: '1px solid #e2e8f0', margin: '4px 0' }} />
+
+                    {/* PO / SR. NO. */}
+                    <div style={{ gridColumn: 'span 1' }}>
+                      <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                        <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
+                        PO / Sr. No.
+                      </span>
+                      <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>
+                        {row.rlyShortName || ''} / {row.po_no || ''} / {cleanSerialNo(row.poSerialNo)}
+                      </span>
+                    </div>
+
+                    {/* IC No. (if present) */}
+                    {row.ic_number ? (
+                      <>
+                        <div style={{ gridColumn: 'span 1' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                            <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                            IC No.
+                          </span>
+                          <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>{row.ic_number}</span>
+                        </div>
+                        <div style={{ gridColumn: 'span 1' }}>
+                          <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                            <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                            Detail of Call
+                          </span>
+                          <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>
+                            {(() => {
+                              let details = `${row.ercType || row.item_name || ''}`;
+                              if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
+                              if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
+                              if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
+                              return details;
+                            })()}
+                          </span>
+                        </div>
+                      </>
+                    ) : (
+                      <div style={{ gridColumn: 'span 2' }}>
+                        <span style={{ display: 'flex', alignItems: 'center', fontSize: '10px', color: '#64748b', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
+                          <svg style={{ width: '12px', height: '12px', marginRight: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                          Detail of Inspection Call
+                        </span>
+                        <span style={{ fontSize: '13px', fontWeight: '600', color: '#1e293b' }}>
+                          {(() => {
+                            let details = `${row.ercType || row.item_name || ''}`;
+                            if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
+                            if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
+                            if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
+                            return details;
+                          })()}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions grid */}
+                <h4 style={{ margin: '0 0 14px 0', fontSize: '12px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'flex', alignItems: 'center' }}>
+                  <svg style={{ width: '14px', height: '14px', marginRight: '6px', color: '#64748b' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
+                  Available Operations
+                </h4>
+                <div style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(2, 1fr)',
+                  gap: '16px'
+                }}>
+                  {/* Action 1: View details */}
+                  <button
+                    onClick={() => {
+                      setIsActionsModalOpen(false);
+                      setSelectedCallForActions(null);
+                      handleViewCallDetails(row);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      padding: '16px',
+                      background: '#ffffff',
+                      border: '1.5px solid #e2e8f0',
+                      borderLeft: '4px solid #3b82f6',
+                      borderRadius: '12px',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = '#3b82f6';
+                      e.currentTarget.style.backgroundColor = '#f8fafc';
+                      e.currentTarget.style.transform = 'translateY(-2px)';
+                      e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(59, 130, 246, 0.08)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = '#e2e8f0';
+                      e.currentTarget.style.backgroundColor = '#ffffff';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                      e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.02)';
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '10px',
+                      background: '#eff6ff',
+                      color: '#2563eb',
+                      flexShrink: 0
+                    }}>
+                      <VisibilityIcon style={{ fontSize: '20px' }} />
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: '650', color: '#1e293b' }}>View Details</div>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Review submitted form details</div>
+                    </div>
+                  </button>
+
+                  {/* Action 2: Download Call Letter */}
+                  <button
+                    onClick={() => {
+                      setIsActionsModalOpen(false);
+                      setSelectedCallForActions(null);
+                      handleDownloadCallLetter(row);
+                    }}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      padding: '16px',
+                      background: '#ffffff',
+                      border: '1.5px solid #e2e8f0',
+                      borderLeft: '4px solid #10b981',
+                      borderRadius: '12px',
+                      textAlign: 'left',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                    }}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.borderColor = '#10b981';
+                      e.currentTarget.style.backgroundColor = '#f8fafc';
+                      e.currentTarget.style.transform = 'translateY(-2px)';
+                      e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(16, 185, 129, 0.08)';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.borderColor = '#e2e8f0';
+                      e.currentTarget.style.backgroundColor = '#ffffff';
+                      e.currentTarget.style.transform = 'translateY(0)';
+                      e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.02)';
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '10px',
+                      background: '#ecfdf5',
+                      color: '#059669',
+                      flexShrink: 0
+                    }}>
+                      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '14px', fontWeight: '650', color: '#1e293b' }}>Call Letter</div>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>Download official letter PDF</div>
+                    </div>
+                  </button>
+
+                  {/* Action 3: Modify Call */}
+                  <button
+                    disabled={!isAllowed}
+                    onClick={() => {
+                      setIsActionsModalOpen(false);
+                      setSelectedCallForActions(null);
+                      if (needsWorkflow) {
+                        showNotification(`Workflow Required: Modifying call ${row.call_no} requires approval.`, 'info');
+                      }
+                      handleModifyCall(row);
+                    }}
+                    title={!isAllowed ? `Action Restricted: Modify is not allowed for status "${row.status}"` : (needsWorkflow ? "Modify Call (Requires Workflow Approval)" : "Modify Call")}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      padding: '16px',
+                      background: isAllowed ? '#ffffff' : '#f8fafc',
+                      border: '1.5px solid #e2e8f0',
+                      borderLeft: isAllowed ? '4px solid #f59e0b' : '4px solid #cbd5e1',
+                      borderRadius: '12px',
+                      textAlign: 'left',
+                      cursor: isAllowed ? 'pointer' : 'not-allowed',
+                      opacity: isAllowed ? 1 : 0.65,
+                      transition: 'all 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (isAllowed) {
+                        e.currentTarget.style.borderColor = '#f59e0b';
+                        e.currentTarget.style.backgroundColor = '#f8fafc';
+                        e.currentTarget.style.transform = 'translateY(-2px)';
+                        e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(245, 158, 11, 0.08)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (isAllowed) {
+                        e.currentTarget.style.borderColor = '#e2e8f0';
+                        e.currentTarget.style.backgroundColor = '#ffffff';
+                        e.currentTarget.style.transform = 'translateY(0)';
+                        e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.02)';
+                      }
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '10px',
+                      background: isAllowed ? '#fffbeb' : '#f1f5f9',
+                      color: isAllowed ? '#d97706' : '#94a3b8',
+                      flexShrink: 0
+                    }}>
+                      <EditIcon style={{ fontSize: '18px' }} />
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', fontSize: '14px', fontWeight: '650', color: isAllowed ? '#1e293b' : '#94a3b8' }}>
+                        Modify Call
+                        {!isAllowed && (
+                          <svg style={{ width: '12px', height: '12px', marginLeft: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                        {!isAllowed ? "Restricted for current status" : "Update inspection call parameters"}
+                      </div>
+                    </div>
+                  </button>
+
+                  {/* Action 4: Withdraw Call */}
+                  <button
+                    disabled={!isAllowed || isScheduled}
+                    onClick={() => {
+                      setIsActionsModalOpen(false);
+                      setSelectedCallForActions(null);
+                      if (needsWorkflow) {
+                        showNotification(`Workflow Required: Withdrawing call ${row.call_no} requires approval.`, 'info');
+                      }
+                      handleWithdrawCall(row);
+                    }}
+                    title={isScheduled ? "Action Restricted: Withdraw is not allowed for scheduled calls" : (!isAllowed ? `Action Restricted: Withdraw is not allowed for status "${row.status}"` : (needsWorkflow ? "Withdraw Call (Requires Workflow Approval)" : "Withdraw Call"))}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '14px',
+                      padding: '16px',
+                      background: (isAllowed && !isScheduled) ? '#ffffff' : '#f8fafc',
+                      border: '1.5px solid #e2e8f0',
+                      borderLeft: (isAllowed && !isScheduled) ? '4px solid #ef4444' : '4px solid #cbd5e1',
+                      borderRadius: '12px',
+                      textAlign: 'left',
+                      cursor: (isAllowed && !isScheduled) ? 'pointer' : 'not-allowed',
+                      opacity: (isAllowed && !isScheduled) ? 1 : 0.65,
+                      transition: 'all 0.2s ease',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
+                    }}
+                    onMouseEnter={(e) => {
+                      if (isAllowed && !isScheduled) {
+                        e.currentTarget.style.borderColor = '#ef4444';
+                        e.currentTarget.style.backgroundColor = '#fef2f2';
+                        e.currentTarget.style.transform = 'translateY(-2px)';
+                        e.currentTarget.style.boxShadow = '0 10px 15px -3px rgba(239, 68, 68, 0.08)';
+                      }
+                    }}
+                    onMouseLeave={(e) => {
+                      if (isAllowed && !isScheduled) {
+                        e.currentTarget.style.borderColor = '#e2e8f0';
+                        e.currentTarget.style.backgroundColor = '#ffffff';
+                        e.currentTarget.style.transform = 'translateY(0)';
+                        e.currentTarget.style.boxShadow = '0 1px 3px rgba(0,0,0,0.02)';
+                      }
+                    }}
+                  >
+                    <div style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      width: '42px',
+                      height: '42px',
+                      borderRadius: '10px',
+                      background: (isAllowed && !isScheduled) ? '#fef2f2' : '#f1f5f9',
+                      color: (isAllowed && !isScheduled) ? '#dc2626' : '#94a3b8',
+                      flexShrink: 0
+                    }}>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="15" y1="9" x2="9" y2="15"></line><line x1="9" y1="9" x2="15" y2="15"></line></svg>
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', fontSize: '14px', fontWeight: '650', color: (isAllowed && !isScheduled) ? '#dc2626' : '#94a3b8' }}>
+                        Withdraw Call
+                        {(!isAllowed || isScheduled) && (
+                          <svg style={{ width: '12px', height: '12px', marginLeft: '6px', color: '#94a3b8' }} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                        {isScheduled ? "Restricted for scheduled calls" : !isAllowed ? "Restricted for current status" : "Cancel inspection request"}
+                      </div>
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* ============ COMPLETED INSPECTION CALL ACTIONS POPUP MODAL ============ */}
+      {isCompletedActionsModalOpen && selectedCompletedCallForActions && (() => {
+        const call = selectedCompletedCallForActions;
+        const matchingPO = findMatchingPO(call.po_no || call.poNo);
+        const isSendToIbs = isCompletedCallSendToIbs(call);
+        const isWithdrawnCall = `${call.workflowStatus || ''} ${call.status || ''}`.toUpperCase().includes('WITHDRAW');
+
+        const ActionCard = ({ title, icon, onClick, colors }) => (
+          <button
+            onClick={onClick}
+            style={{
+              display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px',
+              padding: '24px 16px', background: `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`,
+              border: `1px solid ${colors.border}`, borderRadius: '16px',
+              cursor: 'pointer', transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+              flex: 1, minWidth: '100px'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.transform = 'translateY(-4px)';
+              e.currentTarget.style.boxShadow = `0 10px 25px -5px ${colors.shadow1}, 0 8px 10px -6px ${colors.shadow2}`;
+              e.currentTarget.style.background = `linear-gradient(135deg, ${colors.bg2} 0%, ${colors.border} 100%)`;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.boxShadow = 'none';
+              e.currentTarget.style.background = `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`;
+            }}
+          >
+            <div style={{
+              background: 'white', padding: '12px', borderRadius: '50%',
+              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', color: colors.iconColor,
+              display: 'flex', alignItems: 'center', justifyContent: 'center'
+            }}>
+              {icon}
+            </div>
+            <span style={{ fontWeight: '700', color: colors.textColor, fontSize: '14px', textAlign: 'center' }}>
+              {title}
+            </span>
+          </button>
+        );
+
+        return (
+          <div className="modal-overlay" onClick={() => {
+            setIsCompletedActionsModalOpen(false);
+            setSelectedCompletedCallForActions(null);
+          }} style={{ zIndex: 9999, backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)' }}>
+            <div
+              className="modal-content"
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: '960px',
+                width: '95%',
+                borderRadius: '16px',
+                boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                overflow: 'hidden',
+                backgroundColor: '#ffffff'
+              }}
+            >
+              <div className="modal-header" style={{
+                padding: '20px 24px',
+                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                borderBottom: '1px solid #e2e8f0',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center'
+              }}>
+                <h2 className="modal-title" style={{ margin: 0, fontSize: '1.25rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ color: '#0ea5e9' }}>📋</span> Inspection Call Details - <span style={{ color: '#334155' }}>{call.call_no || call.callNumber}</span>
+                </h2>
+                <button
+                  className="modal-close"
+                  onClick={() => {
+                    setIsCompletedActionsModalOpen(false);
+                    setSelectedCompletedCallForActions(null);
+                  }}
+                  style={{
+                    background: 'white', border: '1px solid #e2e8f0', borderRadius: '50%',
+                    width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    cursor: 'pointer', transition: 'all 0.2s ease', color: '#64748b', fontSize: '1.2rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                  }}
+                  onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#fee2e2'; e.currentTarget.style.color = '#ef4444'; e.currentTarget.style.borderColor = '#fecaca'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = 'white'; e.currentTarget.style.color = '#64748b'; e.currentTarget.style.borderColor = '#e2e8f0'; }}
+                >×</button>
+              </div>
+
+              <div className="modal-body" style={{ maxHeight: '80vh', overflowY: 'auto', padding: '32px 24px' }}>
+                <div style={{
+                  background: 'linear-gradient(to right, #ffffff, #f8fafc)',
+                  padding: '20px',
+                  borderRadius: '12px',
+                  border: '1px solid #e2e8f0',
+                  borderLeft: '4px solid #0ea5e9',
+                  marginBottom: '32px',
+                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
+                }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px' }}>
+                    <div>
+                      <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Call Number</label>
+                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.call_no || '-'}</div>
+                    </div>
+
+                    <div>
+                      <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>PO Number</label>
+                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.po_no || '-'}</div>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Completion Date</label>
+                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{formatDate(call.completion_date)}</div>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Status</label>
+                      <div style={{ display: 'inline-block', background: '#f1f5f9', color: '#475569', padding: '4px 10px', borderRadius: '20px', fontSize: '14px', fontWeight: '600' }}>
+                        {call.workflowStatus ? call.workflowStatus.replace(/_/g, ' ') : '-'}
+                      </div>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Qty Offered / Accepted</label>
+                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.quantity_offered || '-'} / {call.quantity_accepted || '-'}</div>
+                    </div>
+                  </div>
+                </div>
+
+                <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '20px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ color: '#3b82f6' }}>⚡</span> Actions & Documents
+                </h3>
+
+                <div style={{ display: 'flex', flexDirection: 'row', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }}>
+                  <ActionCard
+                    title="PO & MA"
+                    icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                    colors={{ bg1: '#faf5ff', bg2: '#f3e8ff', border: '#e9d5ff', iconColor: '#a855f7', textColor: '#9333ea', shadow1: 'rgba(168, 85, 247, 0.2)', shadow2: 'rgba(168, 85, 247, 0.1)' }}
+                    onClick={() => {
+                      if (matchingPO && matchingPO.pdfPath) {
+                        downloadPoDoc(matchingPO.pdfPath, call.po_no);
+                      } else {
+                        showNotification('PO document not found for this call.', 'warning');
+                      }
+                    }}
+                  />
+                  {call.stage === 'Raw Material' && (
+                    <ActionCard
+                      title="Heat Details"
+                      icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 2v20"></path><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>}
+                      colors={{ bg1: '#fffbeb', bg2: '#fef3c7', border: '#fde68a', iconColor: '#f59e0b', textColor: '#d97706', shadow1: 'rgba(245, 158, 11, 0.2)', shadow2: 'rgba(245, 158, 11, 0.1)' }}
+                      onClick={() => handleOpenHeatDetails(call)}
+                    />
+                  )}
+                  {!isWithdrawnCall && (
+                    <>
+                      <ActionCard
+                        title="Call Details"
+                        icon={<VisibilityIcon style={{ fontSize: '24px' }} />}
+                        colors={{ bg1: '#eff6ff', bg2: '#dbeafe', border: '#bfdbfe', iconColor: '#3b82f6', textColor: '#1d4ed8', shadow1: 'rgba(59, 130, 246, 0.2)', shadow2: 'rgba(59, 130, 246, 0.1)' }}
+                        onClick={() => {
+                          setIsCompletedActionsModalOpen(false);
+                          setSelectedCompletedCallForActions(null);
+                          handleViewCallDetails(call);
+                        }}
+                      />
+                      <ActionCard
+                        title="Call Letter"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>}
+                        colors={{ bg1: '#ecfeff', bg2: '#cffafe', border: '#a5f3fc', iconColor: '#06b6d4', textColor: '#0891b2', shadow1: 'rgba(6, 182, 212, 0.2)', shadow2: 'rgba(6, 182, 212, 0.1)' }}
+                        onClick={() => handleDownloadCallLetter(call)}
+                      />
+                      {isSendToIbs && (
+                        <>
+                          <ActionCard
+                            title="IC"
+                            icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                            colors={{ bg1: '#ecfdf5', bg2: '#d1fae5', border: '#a7f3d0', iconColor: '#10b981', textColor: '#059669', shadow1: 'rgba(16, 185, 129, 0.2)', shadow2: 'rgba(16, 185, 129, 0.1)' }}
+                            onClick={() => handleDownloadIC(call)}
+                          />
+                          <ActionCard
+                            title="Annexures"
+                            icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                            colors={{ bg1: '#eef2ff', bg2: '#e0e7ff', border: '#c7d2fe', iconColor: '#6366f1', textColor: '#4f46e5', shadow1: 'rgba(99, 102, 241, 0.2)', shadow2: 'rgba(99, 102, 241, 0.1)' }}
+                            onClick={() => {
+                              handleDownloadAnnexure(call);
+                              setIsCompletedActionsModalOpen(false);
+                              setSelectedCompletedCallForActions(null);
+                            }}
+                          />
+                        </>
+                      )}
+                      <ActionCard
+                        title="IC & Correction Slips"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                        colors={{ bg1: '#f0fdf4', bg2: '#dcfce7', border: '#86efac', iconColor: '#16a34a', textColor: '#15803d', shadow1: 'rgba(22, 163, 74, 0.2)', shadow2: 'rgba(22, 163, 74, 0.1)' }}
+                        onClick={() => handleDownloadMergedIc(call)}
+                      />
+                    </>
+                  )}
+                  {false && (
+                    <span style={{ display: 'none' }}
+                    />
+                  )}
+                  {false && (
+                    <>
+                      <ActionCard
+                        title="Call Details"
+                        icon={<VisibilityIcon style={{ fontSize: '24px' }} />}
+                        colors={{ bg1: '#eff6ff', bg2: '#dbeafe', border: '#bfdbfe', iconColor: '#3b82f6', textColor: '#1d4ed8', shadow1: 'rgba(59, 130, 246, 0.2)', shadow2: 'rgba(59, 130, 246, 0.1)' }}
+                        onClick={() => {
+                          setIsCompletedActionsModalOpen(false);
+                          setSelectedCompletedCallForActions(null);
+                          handleViewCallDetails(call);
+                        }}
+                      />
+                      <ActionCard
+                        title="Call Letter"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>}
+                        colors={{ bg1: '#ecfeff', bg2: '#cffafe', border: '#a5f3fc', iconColor: '#06b6d4', textColor: '#0891b2', shadow1: 'rgba(6, 182, 212, 0.2)', shadow2: 'rgba(6, 182, 212, 0.1)' }}
+                        onClick={() => handleDownloadCallLetter(call)}
+                      />
+                      <ActionCard
+                        title="IC"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                        colors={{ bg1: '#ecfdf5', bg2: '#d1fae5', border: '#a7f3d0', iconColor: '#10b981', textColor: '#059669', shadow1: 'rgba(16, 185, 129, 0.2)', shadow2: 'rgba(16, 185, 129, 0.1)' }}
+                        onClick={() => handleDownloadIC(call)}
+                      />
+                    </>
+                  )}
+                  {false && (
+                    <>
+                      <ActionCard
+                        title="Annexures"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                        colors={{ bg1: '#eef2ff', bg2: '#e0e7ff', border: '#c7d2fe', iconColor: '#6366f1', textColor: '#4f46e5', shadow1: 'rgba(99, 102, 241, 0.2)', shadow2: 'rgba(99, 102, 241, 0.1)' }}
+                        onClick={() => {
+                          handleDownloadAnnexure(call);
+                          setIsCompletedActionsModalOpen(false);
+                          setSelectedCompletedCallForActions(null);
+                        }}
+                      />
+                      <ActionCard
+                        title="Call Letter"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>}
+                        colors={{ bg1: '#ecfeff', bg2: '#cffafe', border: '#a5f3fc', iconColor: '#06b6d4', textColor: '#0891b2', shadow1: 'rgba(6, 182, 212, 0.2)', shadow2: 'rgba(6, 182, 212, 0.1)' }}
+                        onClick={() => handleDownloadCallLetter(call)}
+                      />
+                    </>
+                  )}
+                  {isWithdrawnCall && (
+                    <ActionCard
+                      title="Call Details"
+                      icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>}
+                      colors={{ bg1: '#fff1f2', bg2: '#ffe4e6', border: '#fecdd3', iconColor: '#f43f5e', textColor: '#e11d48', shadow1: 'rgba(244, 63, 94, 0.2)', shadow2: 'rgba(244, 63, 94, 0.1)' }}
+                      onClick={() => {
+                        setSelectedCallForActions(call);
+                        setIsActionsModalOpen(true);
+                        setIsCompletedActionsModalOpen(false);
+                        setSelectedCompletedCallForActions(null);
+                      }}
+                    />
+                  )}
+                  {false && (
+                    <>
+                      <ActionCard
+                        title="Call Letter"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>}
+                        colors={{ bg1: '#ecfeff', bg2: '#cffafe', border: '#a5f3fc', iconColor: '#06b6d4', textColor: '#0891b2', shadow1: 'rgba(6, 182, 212, 0.2)', shadow2: 'rgba(6, 182, 212, 0.1)' }}
+                        onClick={() => handleDownloadCallLetter(call)}
+                      />
+                      <ActionCard
+                        title="IC"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                        colors={{ bg1: '#ecfdf5', bg2: '#d1fae5', border: '#a7f3d0', iconColor: '#10b981', textColor: '#059669', shadow1: 'rgba(16, 185, 129, 0.2)', shadow2: 'rgba(16, 185, 129, 0.1)' }}
+                        onClick={() => handleDownloadIC(call)}
+                      />
+                      <ActionCard
+                        title="Annexure I"
+                        icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>}
+                        colors={{ bg1: '#eef2ff', bg2: '#e0e7ff', border: '#c7d2fe', iconColor: '#6366f1', textColor: '#4f46e5', shadow1: 'rgba(99, 102, 241, 0.2)', shadow2: 'rgba(99, 102, 241, 0.1)' }}
+                        onClick={() => {
+                          handleDownloadAnnexure(call);
+                          setIsCompletedActionsModalOpen(false);
+                          setSelectedCompletedCallForActions(null);
+                        }}
+                      />
+                    </>
+                  )}
+                  <ActionCard
+                    title="Download All"
+                    icon={<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>}
+                    colors={{ bg1: '#f0fdf4', bg2: '#dcfce7', border: '#bbf7d0', iconColor: '#22c55e', textColor: '#16a34a', shadow1: 'rgba(34, 197, 94, 0.2)', shadow2: 'rgba(34, 197, 94, 0.1)' }}
+                    onClick={() => handleDownloadAllDocs(call)}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+
+      {/* ============ WITHDRAW INSPECTION CALL MODAL ============ */}
+      {isWithdrawModalOpen && selectedCallForWithdraw && (
+        <div className="modal-overlay" onClick={handleCloseWithdrawModal}>
+          <div className="modal withdraw-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">Withdraw Inspection Call</h3>
+              <button className="modal-close-btn" onClick={handleCloseWithdrawModal}>×</button>
+            </div>
+            <div className="modal-body">
+              <div className="inspection-modal-info" style={{ marginBottom: '20px' }}>
+                <div className="inspection-info-row">
+                  <span className="info-label">Call No:</span>
+                  <span className="info-value">{selectedCallForWithdraw.call_no}</span>
+                </div>
+                <div className="inspection-info-row">
+                  <span className="info-label">PO No:</span>
+                  <span className="info-value">{selectedCallForWithdraw.po_no}</span>
+                </div>
+                <div className="inspection-info-row">
+                  <span className="info-label">Item:</span>
+                  <span className="info-value">{selectedCallForWithdraw.item_name}</span>
+                </div>
+                <div className="inspection-info-row">
+                  <span className="info-label">Status:</span>
+                  <span className="info-value"><StatusBadge status={selectedCallForWithdraw.status} /></span>
+                </div>
+              </div>
+
+              <div className="alert alert-warning" style={{ marginBottom: '20px', fontSize: '14px' }}>
+                <strong>Attention:</strong> Withdrawing this inspection call will cancel the request and restore any allocated inventory. This action cannot be undone.
+              </div>
+
+              <div className="form-group">
+                <label className="form-label">Withdrawal Remarks <span style={{ color: 'red' }}>*</span></label>
+                <textarea
+                  className="form-control"
+                  rows="4"
+                  value={withdrawRemarks}
+                  onChange={(e) => setWithdrawRemarks(e.target.value)}
+                  placeholder="Please provide a reason for withdrawing this inspection call..."
+                  required
+                />
+              </div>
+
+              <div className="form-actions" style={{ marginTop: '20px' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={handleCloseWithdrawModal}
+                  disabled={withdrawing}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={handleWithdrawSubmit}
+                  disabled={withdrawing || !withdrawRemarks.trim()}
+                  style={{ backgroundColor: '#dc2626', color: 'white', border: 'none' }}
+                >
+                  {withdrawing ? (
+                    <>
+                      <span className="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                      Withdrawing...
+                    </>
+                  ) : (
+                    'Confirm Withdrawal'
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* View Inventory Entry Modal */}
       <ViewInventoryEntryModal
         isOpen={isViewInventoryModalOpen}
@@ -4006,6 +7657,44 @@ const VendorDashboardPage = ({ onBack }) => {
           console.log('Refreshing inventory list...');
         }}
       />
+
+      {/* Add/Edit Inventory Entry Modal */}
+      <div className="inventory-modal-wrapper">
+        <Modal
+          isOpen={isInventoryModalOpen}
+          onClose={() => {
+            setIsInventoryModalOpen(false);
+            setEditingInventoryEntry(null);
+          }}
+          title={editingInventoryEntry ? 'Edit Inventory Entry' : 'Add New Inventory Entry'}
+        >
+          <div style={{ marginBottom: '20px', padding: '12px 16px', background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)', borderLeft: '4px solid #3b82f6', borderRadius: '6px' }}>
+            <p style={{ margin: 0, fontSize: '13px', color: '#1e3a5f', fontWeight: 500 }}>
+              {editingInventoryEntry
+                ? `Updating entry for Heat Number: ${editingInventoryEntry.heatNumber}`
+                : 'Fill in the details below to register a new raw material/inventory entry.'
+              }
+            </p>
+          </div>
+          <NewInventoryEntryForm
+            inventoryEntries={inventoryEntries}
+            editData={editingInventoryEntry}
+            onCancel={() => {
+              setIsInventoryModalOpen(false);
+              setEditingInventoryEntry(null);
+            }}
+            onSubmit={async (data) => {
+              const success = await handleInventorySubmit(data);
+              if (success) {
+                setIsInventoryModalOpen(false);
+                setEditingInventoryEntry(null);
+                fetchInventoryEntries(); // refresh inventory list from database
+              }
+            }}
+            isLoading={isLoading}
+          />
+        </Modal>
+      </div>
 
       {/* Delete Confirmation Modal */}
       <DeleteConfirmationModal
@@ -4044,6 +7733,195 @@ const VendorDashboardPage = ({ onBack }) => {
         autoClose={true}
         autoCloseDelay={5000}
       />
+
+      {/* IMMS PO Sync Modal */}
+      <SyncPOModal
+        isOpen={isSyncPOModalOpen}
+        onClose={() => setIsSyncPOModalOpen(false)}
+        onSuccess={() => {
+          showNotification('POs synchronized successfully!', 'success');
+          fetchPOAssignedData(); // Refresh the PO list
+        }}
+      />
+      {/* --- Heat Details Modal --- */}
+
+      {isPoItemHeatDetailsModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 10000, padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff', borderRadius: '16px',
+            width: '100%', maxWidth: '800px', maxHeight: '90vh',
+            display: 'flex', flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+          }}>
+            <div style={{
+              padding: '20px 24px', borderBottom: '1px solid #e2e8f0',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              backgroundColor: '#f8fafc', borderRadius: '16px 16px 0 0'
+            }}>
+              <div>
+                <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#0f172a', margin: 0 }}>PO Item Heat Details - {selectedPoSrNoForHeatDetails}</h3>
+              </div>
+              <button
+                onClick={() => setIsPoItemHeatDetailsModalOpen(false)}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  padding: '8px', borderRadius: '50%', color: '#64748b',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  transition: 'background-color 0.2s'
+                }}
+                onMouseOver={(e) => { e.currentTarget.style.backgroundColor = '#e2e8f0'; e.currentTarget.style.color = '#0f172a'; }}
+                onMouseOut={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; e.currentTarget.style.color = '#64748b'; }}
+              >
+                <span style={{ fontSize: '20px', lineHeight: 1 }}>&times;</span>
+              </button>
+            </div>
+
+            <div style={{ padding: '24px', overflowY: 'auto' }}>
+              {isFetchingHeatDetails ? (
+                <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                  Loading heat details...
+                </div>
+              ) : poItemHeatDetailsData.length === 0 ? (
+                <div style={{ textAlign: 'center', padding: '40px 0', color: '#64748b' }}>
+                  No heat details found for this PO item.
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <table className="table table-hover mb-0" style={{ backgroundColor: '#ffffff', margin: 0 }}>
+                    <thead>
+                      <tr>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', borderTop: 'none' }}>Call No</th>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', borderTop: 'none' }}>Heat No</th>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', borderTop: 'none' }}>TC No</th>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', textAlign: 'right', borderTop: 'none' }}>Offered Qty (MT)</th>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', textAlign: 'right', borderTop: 'none' }}>Accepted Qty (MT)</th>
+                        <th style={{ backgroundColor: '#f8fafc', color: '#475569', fontWeight: '600', padding: '12px 16px', borderBottom: '1px solid #e2e8f0', textAlign: 'right', borderTop: 'none' }}>Rejected Qty (MT)</th>
+                      </tr>
+                    </thead>
+                    <tbody style={{ borderTop: 'none' }}>
+                      {poItemHeatDetailsData.map((item, index) => (
+                        <tr key={index}>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#0f172a', whiteSpace: 'nowrap' }}>{item.callNo || '-'}</td>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#0f172a' }}>{item.heatNo || '-'}</td>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#0f172a' }}>{item.tcNo || '-'}</td>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#0f172a', textAlign: 'right' }}>{item.offeredQty != null ? item.offeredQty.toFixed(4) : '0.0000'}</td>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#10b981', textAlign: 'right' }}>{item.weightAcceptedMt != null ? item.weightAcceptedMt.toFixed(4) : (item.acceptedQty != null ? item.acceptedQty.toFixed(4) : '0.0000')}</td>
+                          <td style={{ padding: '12px 16px', borderBottom: '1px solid #e2e8f0', color: '#ef4444', textAlign: 'right' }}>{item.weightRejectedMt != null ? item.weightRejectedMt.toFixed(4) : (item.rejectedQty != null ? item.rejectedQty.toFixed(4) : '0.0000')}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isHeatDetailsModalOpen && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+          backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          zIndex: 10000, padding: '20px'
+        }}>
+          <div style={{
+            backgroundColor: '#ffffff', borderRadius: '16px',
+            width: '100%', maxWidth: '800px', maxHeight: '90vh',
+            display: 'flex', flexDirection: 'column',
+            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.25)'
+          }}>
+            <div style={{
+              padding: '20px 24px', borderBottom: '1px solid #e2e8f0',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+              backgroundColor: '#f8fafc', borderRadius: '16px 16px 0 0'
+            }}>
+              <div>
+                <h3 style={{ fontSize: '18px', fontWeight: '700', color: '#0f172a', margin: 0 }}>Heat Details</h3>
+                <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0 0' }}>Quantities and results for each heat number</p>
+              </div>
+              <button
+                onClick={() => setIsHeatDetailsModalOpen(false)}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  padding: '8px', borderRadius: '50%', color: '#64748b',
+                  display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  transition: 'background-color 0.2s'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#e2e8f0'}
+                onMouseOut={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+              </button>
+            </div>
+
+            <div style={{ padding: '24px', overflowY: 'auto' }}>
+              {isFetchingHeatDetails ? (
+                <div style={{ padding: '40px 0', textAlign: 'center' }}>
+                  <div className="spinner-border text-primary" role="status">
+                    <span className="visually-hidden">Loading...</span>
+                  </div>
+                  <p style={{ marginTop: '12px', color: '#64748b', fontSize: '14px' }}>Fetching heat details...</p>
+                </div>
+              ) : heatDetailsData.length === 0 ? (
+                <div style={{ padding: '40px 0', textAlign: 'center' }}>
+                  <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#cbd5e1" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: '16px' }}><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                  <p style={{ color: '#64748b', fontSize: '15px', margin: 0 }}>No heat details found for this call.</p>
+                </div>
+              ) : (
+                <div style={{ overflowX: 'auto', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '14px' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f1f5f9', borderBottom: '1px solid #e2e8f0' }}>
+                        <th style={{ padding: '12px 16px', fontWeight: '600', color: '#334155' }}>Heat No.</th>
+                        <th style={{ padding: '12px 16px', fontWeight: '600', color: '#334155' }}>TC No.</th>
+                        <th style={{ padding: '12px 16px', fontWeight: '600', color: '#334155' }}>Offered Qty(MT)</th>
+                        <th style={{ padding: '12px 16px', fontWeight: '600', color: '#334155' }}>Accepted Qty(MT)</th>
+                        <th style={{ padding: '12px 16px', fontWeight: '600', color: '#334155' }}>Rejected Qty(MT)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {heatDetailsData.map((item, index) => (
+                        <tr key={index} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                          <td style={{ padding: '12px 16px', color: '#0f172a', fontWeight: '500' }}>{item.heatNo || 'N/A'}</td>
+                          <td style={{ padding: '12px 16px', color: '#475569' }}>{item.tcNo || 'N/A'}</td>
+                          <td style={{ padding: '12px 16px', color: '#475569' }}>{item.offeredQty || 0}</td>
+                          <td style={{ padding: '12px 16px', color: '#10b981', fontWeight: '500' }}>{item.weightAcceptedMt || 0}</td>
+                          <td style={{ padding: '12px 16px', color: '#ef4444', fontWeight: '500' }}>{item.weightRejectedMt || 0}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div style={{
+              padding: '16px 24px', borderTop: '1px solid #e2e8f0',
+              backgroundColor: '#f8fafc', display: 'flex', justifyContent: 'flex-end',
+              borderRadius: '0 0 16px 16px'
+            }}>
+              <button
+                onClick={() => setIsHeatDetailsModalOpen(false)}
+                style={{
+                  padding: '10px 20px', backgroundColor: '#e2e8f0', color: '#334155',
+                  border: 'none', borderRadius: '8px', fontSize: '14px', fontWeight: '600',
+                  cursor: 'pointer', transition: 'background-color 0.2s'
+                }}
+                onMouseOver={(e) => e.currentTarget.style.backgroundColor = '#cbd5e1'}
+                onMouseOut={(e) => e.currentTarget.style.backgroundColor = '#e2e8f0'}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

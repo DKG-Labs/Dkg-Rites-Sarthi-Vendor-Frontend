@@ -52,7 +52,9 @@ const inventoryService = {
         rateOfGst: inventoryData.rateOfGst ? parseFloat(inventoryData.rateOfGst) : 0,
         baseValuePo: (inventoryData.baseValuePo || inventoryData.baseValuePO) ? parseFloat(inventoryData.baseValuePo || inventoryData.baseValuePO) : 0,
         totalPo: (inventoryData.totalPo || inventoryData.totalPO) ? parseFloat(inventoryData.totalPo || inventoryData.totalPO) : 0,
-        numberOfBundles: inventoryData.numberOfBundles ? parseInt(inventoryData.numberOfBundles) : null
+        numberOfBundles: inventoryData.numberOfBundles ? parseInt(inventoryData.numberOfBundles) : null,
+        tcFileBase64: inventoryData.tcFileBase64 || null,
+        tcFileName: inventoryData.tcFileName || null
       };
 
       console.log('📤 Transformed data for backend:', transformedData);
@@ -188,6 +190,38 @@ const inventoryService = {
   },
 
   /**
+   * Get history of an inventory entry by ID
+   * @param {Number} id - Inventory entry ID
+   * @returns {Promise<Object>} - API response with inventory history
+   */
+  getInventoryHistory: async (id) => {
+    try {
+      console.log('📥 Fetching inventory history by ID:', id);
+
+      const response = await httpClient.get(`/vendor/inventory/entries/${id}/history`);
+
+      // Backend returns success: true for success
+      if (response && response.success) {
+        return {
+          success: true,
+          data: response.data,
+          message: 'Inventory history fetched successfully'
+        };
+      } else {
+        throw new Error('Unexpected response format from backend');
+      }
+
+    } catch (error) {
+      console.error('❌ Error fetching inventory history:', error);
+      return {
+        success: false,
+        error: error.message || 'Failed to fetch inventory history',
+        details: error.response?.data || error
+      };
+    }
+  },
+
+  /**
    * Get available heat numbers for a vendor (for dropdown in Raw Material Raising Call)
    * This endpoint returns only heat numbers with:
    * - Remaining quantity > 0
@@ -268,7 +302,9 @@ const inventoryService = {
         rateOfGst: inventoryData.rateOfGst ? parseFloat(inventoryData.rateOfGst) : 0,
         baseValuePo: (inventoryData.baseValuePo || inventoryData.baseValuePO) ? parseFloat(inventoryData.baseValuePo || inventoryData.baseValuePO) : 0,
         totalPo: (inventoryData.totalPo || inventoryData.totalPO) ? parseFloat(inventoryData.totalPo || inventoryData.totalPO) : 0,
-        numberOfBundles: inventoryData.numberOfBundles ? parseInt(inventoryData.numberOfBundles) : null
+        numberOfBundles: inventoryData.numberOfBundles ? parseInt(inventoryData.numberOfBundles) : null,
+        tcFileBase64: inventoryData.tcFileBase64 || null,
+        tcFileName: inventoryData.tcFileName || null
       };
 
       console.log('📤 Transformed data for backend:', transformedData);
@@ -402,14 +438,26 @@ const inventoryService = {
     }
   },
   /**
-   * Check if a TC number already exists in inventory for a vendor
+   * Check if a TC number already exists in inventory for a supplier across all vendors
    * @param {String} tcNumber - TC number to check
-   * @param {String} vendorCode - Vendor code
+   * @param {String} supplierName - Supplier name
+   * @param {String} [vendorCode] - Optional Vendor code
+   * @param {Number|String} [excludeId] - Optional entry ID to exclude (for edit mode)
    * @returns {Promise<Object>} - API response with boolean (true if exists, false if unique)
    */
-  checkTcUniqueness: async (tcNumber, vendorCode) => {
+  checkTcUniqueness: async (tcNumber, supplierName, vendorCode, excludeId) => {
     try {
-      const response = await httpClient.get(`/vendor/inventory/check-tc-uniqueness?tcNumber=${encodeURIComponent(tcNumber)}&vendorCode=${encodeURIComponent(vendorCode)}`);
+      let url = `/vendor/inventory/check-tc-uniqueness?tcNumber=${encodeURIComponent(tcNumber)}`;
+      if (supplierName) {
+        url += `&supplierName=${encodeURIComponent(supplierName)}`;
+      }
+      if (vendorCode) {
+        url += `&vendorCode=${encodeURIComponent(vendorCode)}`;
+      }
+      if (excludeId) {
+        url += `&excludeId=${encodeURIComponent(excludeId)}`;
+      }
+      const response = await httpClient.get(url);
       if (response && response.success) {
         return {
           success: true,
@@ -424,16 +472,31 @@ const inventoryService = {
   },
 
   /**
-   * Get full URL for a file path
-   * @param {String} filePath - Relative file path (e.g. uploads/tc_files/file.pdf)
-   * @returns {String} - Full URL to access the file
+   * Get URL for viewing a TC file via the backend proxy endpoint
+   * Works for both legacy local paths and new Azure Blob URLs.
+   * The backend fetches the file from Azure and streams it back as PDF.
+   * @param {String} tcNumber  - TC number (used to look up the file on backend)
+   * @param {String} vendorCode - Vendor code
+   * @returns {String} - Backend proxy URL to open the TC PDF
+   */
+  getTcFileUrl: (tcNumber, vendorCode) => {
+    if (!tcNumber || !vendorCode) return null;
+    const apiUrl = getBaseUrl(); // e.g. "https://api.ritesqasarthi.com/sarthi-backend/api"
+    const baseApiUrl = apiUrl.endsWith('/api') ? apiUrl : `${apiUrl}/api`;
+    return `${baseApiUrl}/vendor/inventory/tc-file?tcNumber=${encodeURIComponent(tcNumber)}&vendorCode=${encodeURIComponent(vendorCode)}`;
+  },
+
+  /**
+   * @deprecated Use getTcFileUrl instead.
+   * Legacy helper that constructed URL from a local file path — kept for compatibility.
    */
   getFileUrl: (filePath) => {
     if (!filePath) return null;
-    const apiUrl = getBaseUrl(); // "https://api.ritesqasarthi.com/sarthi-backend/api"
-    const baseUrl = apiUrl.replace(/\/api$/, ''); // "https://api.ritesqasarthi.com/sarthi-backend"
+    const apiUrl = getBaseUrl();
+    const baseUrl = apiUrl.replace(/\/api$/, '');
     return `${baseUrl}/${filePath}`;
   }
+
 };
 
 export default inventoryService;

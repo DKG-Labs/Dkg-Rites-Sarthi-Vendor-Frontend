@@ -1,13 +1,14 @@
 // API Configuration
-// Base URL configuration for different environments
+
 
 
 
 
 export const getBaseUrl = () => {
-  //  return "https://sarthibackendservice-bfe2eag3byfkbsa6.canadacentral-01.azurewebsites.net/sarthi-backend/api";
-    return "https://api.ritesqasarthi.com/sarthi-backend/api";
-   // return "http://localhost:8080/sarthi-backend/api";
+  const isLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  return isLocal
+    ? "http://localhost:8080/sarthi-backend/api"
+    : "https://sarthibackendservice-bfe2eag3byfkbsa6.canadacentral-01.azurewebsites.net/sarthi-backend/api";
 };
 
 
@@ -75,7 +76,9 @@ export const API_ENDPOINTS = {
     GET_ALL: '/vendor/po-assigned',
     GET_BY_VENDOR: '/vendor/po-assigned',
     GET_COUNT: '/vendor/po-assigned/count'
-  }
+  },
+
+  ANNEXURES: '/annexures'
 };
 
 // HTTP request timeout in milliseconds
@@ -88,17 +91,10 @@ export const getDefaultHeaders = (token = null) => {
     'Accept': 'application/json'
   };
 
-  if (token) {
-    headers['Authorization'] = `Bearer ${token}`;
+  const effectiveToken = token || localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('railpad_token');
+  if (effectiveToken) {
+    headers['Authorization'] = `Bearer ${effectiveToken}`;
   }
 
   return headers;
 };
-
-// export default {
-//   getBaseUrl,
-//   API_ENDPOINTS,
-//   REQUEST_TIMEOUT,
-//   getDefaultHeaders
-// };
-

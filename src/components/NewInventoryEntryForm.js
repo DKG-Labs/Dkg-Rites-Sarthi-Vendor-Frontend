@@ -17,7 +17,7 @@ const initialHeatRow = {
   invoiceDate: ''
 };
 
-const initialFormState = {
+const getInitialFormState = () => ({
   rawMaterial: 'Spring Steel Rounds',
   gradeSpecification: '',
   lengthOfBars: '',
@@ -31,11 +31,11 @@ const initialFormState = {
   repeatPO: 'no',
   repeatInvoice: 'no',
   heats: [{ ...initialHeatRow }]
-};
+});
 
 const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmit, onCancel, editData = null, isLoading = false }) => {
 
-  const [formData, setFormData] = useState(initialFormState);
+  const [formData, setFormData] = useState(getInitialFormState);
   const [errors, setErrors] = useState({});
   const [suppliers, setSuppliers] = useState([]);
   const [units, setUnits] = useState([]);
@@ -44,29 +44,49 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
   const [loadingSuppliers, setLoadingSuppliers] = useState(false);
   const [loadingUnits, setLoadingUnits] = useState(false);
 
-  // Debounced TC Number uniqueness check
+  // TC file upload state
+  const [tcFileBase64, setTcFileBase64] = useState('');
+  const [tcFileName, setTcFileName] = useState('');
+
+  // Debounced TC Number & Supplier uniqueness check across all vendors
   useEffect(() => {
     const checkUniqueness = async () => {
-      // If we are editing and the TC number is same as original, it's not a duplicate
-      if (editData && formData.tcNumber === editData.tcNumber) {
+      // If we are editing and the TC number is unchanged, it's not a duplicate of itself
+      if (editData && (formData.tcNumber || '').trim().toLowerCase() === (editData.tcNumber || '').trim().toLowerCase()) {
         return;
       }
 
-      // Only check if it's not empty and at least 3 chars to avoid too many calls
-      if (formData.tcNumber && formData.tcNumber.length >= 3) {
+      const trimmedTc = formData.tcNumber ? formData.tcNumber.trim() : '';
+      const trimmedSupplier = formData.supplierName ? formData.supplierName.trim() : '';
+
+      // TC Number must be unique system-wide – check as soon as it is entered
+      if (trimmedTc) {
         setIsCheckingTC(true);
         try {
           const user = getStoredUser();
           const vendorCode = user?.userName;
+          const excludeId = editData?.id || null;
 
-          if (vendorCode) {
-            const response = await inventoryService.checkTcUniqueness(formData.tcNumber, vendorCode);
-            if (response.success && response.exists) {
-              setErrors(prev => ({
-                ...prev,
-                tcNumber: 'This TC Number already exists in your inventory.'
-              }));
-            }
+          const response = await inventoryService.checkTcUniqueness(trimmedTc, trimmedSupplier, vendorCode, excludeId);
+          if (response.success && response.exists) {
+            const errorMsg = `TC Number '${trimmedTc}' already exists in the system.`;
+            setErrors(prev => ({
+              ...prev,
+              tcNumber: errorMsg
+            }));
+            setNotification({
+              message: `⚠️ ${errorMsg}`,
+              type: 'error'
+            });
+          } else {
+            // Clear previous uniqueness error if now valid
+            setErrors(prev => {
+              if (prev.tcNumber && prev.tcNumber.includes('already exists')) {
+                const { tcNumber, ...rest } = prev;
+                return rest;
+              }
+              return prev;
+            });
           }
         } catch (error) {
           console.error('Error checking TC uniqueness:', error);
@@ -78,10 +98,10 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
 
     const timer = setTimeout(() => {
       checkUniqueness();
-    }, 600);
+    }, 500);
 
     return () => clearTimeout(timer);
-  }, [formData.tcNumber, editData]);
+  }, [formData.tcNumber, formData.supplierName, editData]);
 
   // Populating form data when editData changes
   useEffect(() => {
@@ -105,7 +125,7 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
         lengthOfBars: editData.lengthOfBars || '',
         supplierName: editData.supplierName || '',
         supplierAddress: editData.supplierAddress || '',
-        unitId: editData.unitId || '',
+        unitId: editData.unitId || editData.unitName || '',
         unitName: editData.unitName || '',
         tcNumber: editData.tcNumber || '',
         tcDate: formatDateForInput(editData.tcDate),
@@ -126,7 +146,9 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
         }]
       });
     } else {
-      setFormData(initialFormState);
+      setFormData(getInitialFormState());
+      setTcFileBase64('');
+      setTcFileName('');
     }
   }, [editData]);
 
@@ -171,11 +193,11 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
         const response = await inventoryService.getUnitsByCompany(formData.supplierName);
         if (response.success) {
           setUnits(response.data || []);
-          // Auto-fill supplier address if available
+          // Auto-fill supplier address if not already set (e.g. during initial edit load)
           if (response.data && response.data.length > 0 && response.data[0].address) {
             setFormData(prev => ({
               ...prev,
-              supplierAddress: response.data[0].address
+              supplierAddress: prev.supplierAddress || response.data[0].address
             }));
           }
         } else {
@@ -209,17 +231,7 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
   };
 
 
-  // Reset unit fields when supplier changes (address is now handled in fetchUnits)
-  useEffect(() => {
-    if (formData.supplierName) {
-      setFormData(prev => ({
-        ...prev,
-        // Reset unit fields when supplier changes
-        unitId: '',
-        unitName: ''
-      }));
-    }
-  }, [formData.supplierName]);
+
 
 
 
@@ -289,8 +301,13 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
 
   const handleHeatChange = (index, e) => {
     const { name, value } = e.target;
-    const updatedHeats = [...formData.heats];
-    updatedHeats[index][name] = value;
+    const updatedHeats = formData.heats.map((heat, i) => {
+      let newHeat = { ...heat };
+      if (i === index) {
+        newHeat[name] = value;
+      }
+      return newHeat;
+    });
 
     // Apply repeat logic if enabled
     if (index === 0) {
@@ -363,6 +380,31 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
         unitName: '',
         supplierAddress: ''
       }));
+    } else if (name === 'tcNumber') {
+      // Disallow any whitespace in TC Number
+      const sanitized = value.replace(/\s+/g, '');
+      if (value !== sanitized) {
+        setNotification({
+          message: 'Spaces are not allowed in TC Number.',
+          type: 'warning'
+        });
+      }
+      setFormData(prev => ({ ...prev, tcNumber: sanitized }));
+      if (errors.tcNumber && !errors.tcNumber.includes('already exists')) {
+        setErrors(prev => ({ ...prev, tcNumber: '' }));
+      }
+      return;
+    } else if (name === 'supplierName') {
+      setFormData(prev => ({
+        ...prev,
+        supplierName: value,
+        unitId: '',
+        unitName: '',
+        supplierAddress: ''
+      }));
+      if (errors.supplierName) {
+        setErrors(prev => ({ ...prev, supplierName: '' }));
+      }
     } else if (name === 'repeatPO' || name === 'repeatInvoice') {
       setFormData(prev => {
         const newState = { ...prev, [name]: value };
@@ -435,6 +477,7 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
     });
 
     /* SECTION 3 VALIDATION (Heats) */
+    const heatNumbers = new Set();
     formData.heats.forEach((heat, index) => {
       const heatFields = [
         'heatNumber', 'tcQuantity', 'numberOfBundles',
@@ -447,6 +490,16 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
           newErrors[`heats_${index}_${field}`] = 'Required';
         }
       });
+
+      // Duplicate heat number check
+      if (heat.heatNumber) {
+        const normalizedHeatNo = heat.heatNumber.trim().toLowerCase();
+        if (heatNumbers.has(normalizedHeatNo)) {
+          newErrors[`heats_${index}_heatNumber`] = 'Duplicate Heat Number';
+        } else {
+          heatNumbers.add(normalizedHeatNo);
+        }
+      }
 
       // Numeric validations
       if (heat.tcQuantity && (isNaN(Number(heat.tcQuantity)) || Number(heat.tcQuantity) <= 0)) {
@@ -465,6 +518,15 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
     /* TC Uniqueness Check */
     if (errors.tcNumber && errors.tcNumber.includes('already exists')) {
       newErrors.tcNumber = errors.tcNumber;
+      setNotification({
+        message: `⚠️ ${errors.tcNumber}`,
+        type: 'error'
+      });
+    }
+
+    /* TC File Upload Validation */
+    if (!tcFileName && !tcFileBase64 && !editData?.tcFilePath) {
+      newErrors.tcFile = 'TC Document PDF is required';
     }
 
     setErrors(newErrors);
@@ -476,6 +538,11 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
 
     if (isCheckingTC) {
       setNotification({ message: 'Please wait while we verify the TC Number uniqueness...', type: 'warning' });
+      return;
+    }
+
+    if (errors.tcNumber && errors.tcNumber.includes('already exists')) {
+      setNotification({ message: `⚠️ ${errors.tcNumber}`, type: 'error' });
       return;
     }
 
@@ -513,7 +580,9 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
           rateOfMaterial: Number(heat.rateOfMaterial),
           rateOfGst: Number(heat.rateOfGst),
           baseValuePO: (Number(heat.tcQuantity) * Number(heat.rateOfMaterial)) || 0,
-          totalPO: ((Number(heat.tcQuantity) * Number(heat.rateOfMaterial)) * (1 + (Number(heat.rateOfGst) / 100))) || 0
+          totalPO: ((Number(heat.tcQuantity) * Number(heat.rateOfMaterial)) * (1 + (Number(heat.rateOfGst) / 100))) || 0,
+          tcFileBase64: tcFileBase64 || null,
+          tcFileName: tcFileName || null
         };
 
         const response = await inventoryService.updateInventoryEntry(editData.id, updateData);
@@ -543,6 +612,8 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
           tcNumber: formData.tcNumber,
           tcDate: formData.tcDate,
           unitOfMeasurement: formData.unitOfMeasurement,
+          tcFileBase64: tcFileBase64 || null,
+          tcFileName: tcFileName || null,
           heatEntries: formData.heats.map(heat => ({
             heatNumber: heat.heatNumber,
             tcQuantity: Number(heat.tcQuantity),
@@ -574,9 +645,33 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
   };
 
   const handleReset = () => {
-    setFormData(initialFormState);
+    setFormData(getInitialFormState());
     setErrors({});
+    setTcFileBase64('');
+    setTcFileName('');
   };
+
+  // Handle TC file selection — read as base64
+  const handleTcFileUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setNotification({ message: 'File too large. Maximum 5 MB allowed.', type: 'error' });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setTcFileBase64(reader.result);
+      setTcFileName(file.name);
+      setErrors(prev => ({ ...prev, tcFile: '' }));
+      setNotification({ message: `File "${file.name}" selected.`, type: 'success' });
+    };
+    reader.onerror = () => setNotification({ message: 'Failed to read file.', type: 'error' });
+    reader.readAsDataURL(file);
+    // reset input so same file can be re-selected
+    e.target.value = '';
+  };
+
 
   return (
     <div className="inventory-entry-form-container">
@@ -653,7 +748,33 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
                   name="tcNumber"
                   value={formData.tcNumber}
                   onChange={handleChange}
+                  onKeyDown={(e) => {
+                    if (e.key === ' ') {
+                      e.preventDefault();
+                      setNotification({
+                        message: 'Spaces are not allowed in TC Number.',
+                        type: 'warning'
+                      });
+                    }
+                  }}
+                  onPaste={(e) => {
+                    e.preventDefault();
+                    const text = (e.clipboardData || window.clipboardData).getData('text');
+                    const sanitized = text.replace(/\s+/g, '');
+                    if (text !== sanitized) {
+                      setNotification({
+                        message: 'Spaces were automatically removed from pasted TC Number.',
+                        type: 'info'
+                      });
+                    }
+                    setFormData(prev => ({ ...prev, tcNumber: (prev.tcNumber || '') + sanitized }));
+                    if (errors.tcNumber && !errors.tcNumber.includes('already exists')) {
+                      setErrors(prev => ({ ...prev, tcNumber: '' }));
+                    }
+                  }}
                   className={errors.tcNumber ? 'error' : ''}
+                  placeholder="Enter TC Number (no spaces)"
+                  autoComplete="off"
                 />
                 {isCheckingTC && <div className="loader-mini"></div>}
               </div>
@@ -668,18 +789,65 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
               <label>UOM (Unit of Measurement)</label>
               <input type="text" value={formData.unitOfMeasurement} disabled className="input-disabled" />
             </div>
-            <div className="form-group repeat-options">
-              <label>Repeat PO for all Heats?</label>
-              <div className="radio-group">
-                <label><input type="radio" name="repeatPO" value="yes" checked={formData.repeatPO === 'yes'} onChange={handleChange} /> Yes</label>
-                <label><input type="radio" name="repeatPO" value="no" checked={formData.repeatPO === 'no'} onChange={handleChange} /> No</label>
+
+            {/* TC Document Upload & Repeat Options in a single row container */}
+            <div className="tc-repeat-row full-width">
+              {/* TC Document Upload */}
+              <div className="form-group">
+                <label style={{ fontWeight: 600 }}>Upload TC Document <span className="required">*</span></label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginTop: '6px', flexWrap: 'wrap' }}>
+                  <label htmlFor="tcFileInput" style={{
+                    display: 'inline-flex', alignItems: 'center', gap: '6px',
+                    padding: '8px 16px', background: errors.tcFile ? '#ef4444' : '#3b82f6', color: '#fff',
+                    borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 500
+                  }}>
+                    📎 {tcFileName ? 'Change File' : 'Browse PDF'}
+                  </label>
+                  <input
+                    id="tcFileInput"
+                    type="file"
+                    accept=".pdf"
+                    style={{ display: 'none' }}
+                    onChange={handleTcFileUpload}
+                  />
+                  {tcFileName ? (
+                    <span style={{ fontSize: '13px', color: '#15803d', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      ✅ <strong>{tcFileName}</strong>
+                      <button type="button" onClick={() => { setTcFileBase64(''); setTcFileName(''); }}
+                        style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', fontSize: '16px' }}
+                        title="Remove file">✕</button>
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '12px', color: '#6b7280' }}>Max 5 MB · PDF only</span>
+                  )}
+                  {/* Show existing TC file link when editing */}
+                  {editData?.tcFilePath && !tcFileName && (
+                    <a href="#view-tc" style={{ fontSize: '12px', color: '#3b82f6', marginLeft: '8px' }}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        const user = getStoredUser();
+                        const url = inventoryService.getTcFileUrl(formData.tcNumber, user?.userName || '');
+                        if (url) window.open(url, '_blank');
+                      }}
+                    >📄 View Existing TC</a>
+                  )}
+                </div>
+                {errors.tcFile && <span className="error-msg" style={{ display: 'block', marginTop: '4px' }}>{errors.tcFile}</span>}
               </div>
-            </div>
-            <div className="form-group repeat-options">
-              <label>Repeat Invoice for all Heats?</label>
-              <div className="radio-group">
-                <label><input type="radio" name="repeatInvoice" value="yes" checked={formData.repeatInvoice === 'yes'} onChange={handleChange} /> Yes</label>
-                <label><input type="radio" name="repeatInvoice" value="no" checked={formData.repeatInvoice === 'no'} onChange={handleChange} /> No</label>
+
+              <div className="form-group repeat-options">
+                <label>Repeat PO for all Heats?</label>
+                <div className="radio-group">
+                  <label><input type="radio" name="repeatPO" value="yes" checked={formData.repeatPO === 'yes'} onChange={handleChange} /> Yes</label>
+                  <label><input type="radio" name="repeatPO" value="no" checked={formData.repeatPO === 'no'} onChange={handleChange} /> No</label>
+                </div>
+              </div>
+              <div className="form-group repeat-options">
+                <label>Repeat Invoice for all Heats?</label>
+                <div className="radio-group">
+                  <label><input type="radio" name="repeatInvoice" value="yes" checked={formData.repeatInvoice === 'yes'} onChange={handleChange} /> Yes</label>
+                  <label><input type="radio" name="repeatInvoice" value="no" checked={formData.repeatInvoice === 'no'} onChange={handleChange} /> No</label>
+                </div>
               </div>
             </div>
           </div>
@@ -689,7 +857,7 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
         <div className="form-section heat-section">
           <div className="section-header">
             <span className="section-number">3</span>
-            <h4 className="section-title">Heat-wise Details</h4>
+            <h4 className="section-title">Heat-Wise Details</h4>
             {!editData && (
               <button type="button" className="btn-add-heat" onClick={addHeatRow}>
                 + Add Another Heat

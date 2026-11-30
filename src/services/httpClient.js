@@ -1,5 +1,7 @@
 // HTTP Client - Generic fetch wrapper with error handling
-import { getBaseUrl, getDefaultHeaders, REQUEST_TIMEOUT } from './apiConfig';
+import { getBaseUrl, getDefaultHeaders } from './apiConfig';
+
+const REQUEST_TIMEOUT = 60000; // Increased to 60s for heavy dashboard data
 
 /**
  * Custom error class for API errors
@@ -40,13 +42,20 @@ const fetchWithTimeout = async (url, options, timeout = REQUEST_TIMEOUT) => {
  * Parse response based on content type
  */
 const parseResponse = async (response) => {
-  const contentType = response.headers.get('content-type');
+  try {
+    const text = await response.text();
+    if (!text) return null;
 
-  if (contentType && contentType.includes('application/json')) {
-    return response.json();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      // Not a JSON response, return as plain text
+      return text;
+    }
+  } catch (error) {
+    console.error('❌ Error parsing response:', error);
+    return null;
   }
-
-  return response.text();
 };
 
 /**
@@ -54,7 +63,10 @@ const parseResponse = async (response) => {
  */
 const request = async (endpoint, options = {}) => {
   const baseUrl = getBaseUrl();
-  const url = `${baseUrl}${endpoint}`;
+  const cleanEndpoint = (baseUrl.endsWith('/api') && endpoint.startsWith('/api/'))
+    ? endpoint.substring(4)
+    : endpoint;
+  const url = `${baseUrl}${cleanEndpoint}`;
 
   const config = {
     ...options,
@@ -67,8 +79,16 @@ const request = async (endpoint, options = {}) => {
   // Remove token from config if passed (already added to headers)
   delete config.token;
 
+  // For FormData bodies, remove Content-Type so the browser sets it with the multipart boundary
+  if (config.body instanceof FormData) {
+    delete config.headers['Content-Type'];
+  }
+
+  const requestTimeout = config._timeout || REQUEST_TIMEOUT;
+  delete config._timeout;
+
   try {
-    const response = await fetchWithTimeout(url, config);
+    const response = await fetchWithTimeout(url, config, requestTimeout);
     const data = await parseResponse(response);
 
     if (!response.ok) {
@@ -139,7 +159,7 @@ export const httpClient = {
     request(endpoint, {
       ...options,
       method: 'POST',
-      body: JSON.stringify(data)
+      body: data instanceof FormData ? data : JSON.stringify(data)
     }),
 
   put: (endpoint, data, options = {}) =>

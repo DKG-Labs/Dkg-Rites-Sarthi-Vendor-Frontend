@@ -1,32 +1,98 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import '../../styles/RailPadVendor.css';
 import PlantDeclarationDashboard from './PlantDeclaration/PlantDeclarationDashboard';
 import InventoryManagementDashboard from './InventoryManagement/InventoryManagementDashboard';
 import ProductionDeclarationDashboard from './ProductionDeclaration/ProductionDeclarationDashboard';
+import PoAssignedDashboard from './POAssigned/PoAssignedDashboard';
+import RequestedCallsDashboard from './RequestedCalls/RequestedCallsDashboard';
+import CompletedCallsDashboard from './CompletedCalls/CompletedCallsDashboard';
+import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
+import MaterialDiversionPage from './MaterialDiversion/MaterialDiversionPage';
+import RejectionBasket from '../../components/RejectionBasket/RejectionBasket';
+import inspectionCallService from '../../services/inspectionCallService';
 
-const RailPadVendorDashboard = () => {
+const RailPadVendorDashboard = ({ selectedPlant, plantId: propPlantId }) => {
     const [selectedModule, setSelectedModule] = useState(() => {
-        return localStorage.getItem('railpad_selectedModule') || 'inventory-management';
+        return localStorage.getItem('railpad_selectedModule') || 'po-assigned';
     });
+    const [requestedCallsCount, setRequestedCallsCount] = useState(0);
+    const [completedCallsCount, setCompletedCallsCount] = useState(0);
 
-    React.useEffect(() => {
+    const vendorName = localStorage.getItem('railpad_vendorName') || 'RailPad Vendor';
+    const plantName = selectedPlant?.plantName || localStorage.getItem('railpad_selectedPlantName');
+    let plantId = propPlantId || selectedPlant?.plantId || localStorage.getItem('railpad_selectedPlantId');
+    if (plantId === "1") plantId = null;
+
+    useEffect(() => {
         localStorage.setItem('railpad_selectedModule', selectedModule);
     }, [selectedModule]);
 
+    useEffect(() => {
+        if (plantId) {
+            fetchCounts();
+        }
+    }, [plantId, selectedModule]);
+
+    const fetchCounts = async () => {
+        try {
+            if (plantId) {
+                // Use paginated API with size=1 to efficiently get the total count without fetching all data
+                // Run in parallel for maximum speed
+                const [pendingData, completedData] = await Promise.all([
+                    inspectionCallService.getPaginatedByPlant(plantId, 0, 1, 'pending'),
+                    inspectionCallService.getCompletedPaginatedByPlant(plantId, 0, 1)
+                ]);
+
+                setRequestedCallsCount(pendingData?.totalElements || 0);
+                setCompletedCallsCount(completedData?.totalElements || 0);
+            }
+        } catch (err) {
+            console.error("Error fetching module counts:", err);
+        }
+    };
+
     const modules = [
+        { id: 'po-assigned', title: 'PO Assigned to Vendor', subtitle: 'PO status & details', icon: '📦' },
+        { id: 'requested-calls', title: 'Requested Calls', subtitle: 'Request Inspection Call Status', count: requestedCallsCount },
+        { id: 'verified-locked', title: 'Completed Calls', subtitle: 'Inspection Calls & IC Download', count: completedCallsCount, icon: '🔒' },
+        { id: 'inventory-management', title: 'Inventory Management System', subtitle: 'Stock & consumption', icon: '📦', underDevelopment: true },
+        { id: 'production-declaration', title: 'Production Declaration', subtitle: 'Daily production logs', icon: '📝' },
+        { id: 'calibration-approval', title: 'Calibration & Approval', subtitle: 'Equipment validation', icon: '⚖️', underDevelopment: true },
+        { id: 'payment-module', title: 'Payment Details', subtitle: 'Payment Details Updating Module', icon: '💳' },
+        { id: 'material-diversion', title: 'Material Diversion', subtitle: 'Divert passed material to another PO serial', icon: '🔁' },
         { id: 'plant-declaration', title: 'Plant Declaration', subtitle: 'Plant setup & masters', icon: '🏗️' },
-        { id: 'inventory-management', title: 'Inventory Management System', subtitle: 'Stock & consumption', icon: '📦' },
-        { id: 'production-declaration', title: 'Production Declaration', subtitle: 'Daily production logs', icon: '📝' }
+        { id: 'rejection-basket', title: 'Rejection Basket', subtitle: 'Rejected pads & scrap ledger', icon: '🗑️' }
     ];
 
+
     const renderContent = () => {
+        const contextProps = {
+            plantId,
+            vendorCode: localStorage.getItem('railpad_vendorCode'),
+            vendorName,
+            selectedModule
+        };
+
         switch (selectedModule) {
             case 'plant-declaration':
-                return <PlantDeclarationDashboard />;
+                return <PlantDeclarationDashboard {...contextProps} />;
             case 'inventory-management':
-                return <InventoryManagementDashboard />;
+                return <InventoryManagementDashboard {...contextProps} />;
             case 'production-declaration':
-                return <ProductionDeclarationDashboard />;
+                return <ProductionDeclarationDashboard {...contextProps} />;
+            case 'po-assigned':
+                return <PoAssignedDashboard {...contextProps} />;
+            case 'requested-calls':
+                return <RequestedCallsDashboard {...contextProps} />;
+            case 'verified-locked':
+                return <CompletedCallsDashboard {...contextProps} />;
+            case 'payment-module':
+                return <PaymentDetailsDashboard {...contextProps} />;
+            case 'material-diversion':
+                return <MaterialDiversionPage {...contextProps} />;
+            case 'rejection-basket':
+                // Read-only: the backend shows only this vendor's own plants
+                return <RejectionBasket readOnly />;
             default:
                 return (
                     <div style={{ textAlign: 'center', padding: '100px 0', color: '#94a3b8', background: '#fff', borderRadius: '16px', border: '1px dashed #cbd5e1' }}>
@@ -40,23 +106,7 @@ const RailPadVendorDashboard = () => {
 
     return (
         <div className="railpad-container" style={{ padding: '24px', background: '#f8fafc', minHeight: '100vh' }}>
-            <header style={{ marginBottom: '32px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                        <h1 style={{
-                            fontSize: '32px',
-                            fontWeight: '800',
-                            color: '#0f172a',
-                            letterSpacing: '-0.025em'
-                        }}>
-                            Rail-Pad Vendor Dashboard
-                        </h1>
-                        <p style={{ margin: 0, color: '#64748b', fontSize: '15px' }}>
-                            Quality assurance and production management system
-                        </p>
-                    </div>
-                </div>
-            </header>
+
 
             <div style={{
                 background: 'white',
@@ -68,7 +118,7 @@ const RailPadVendorDashboard = () => {
             }}>
                 <div style={{
                     display: 'grid',
-                    gridTemplateColumns: 'repeat(3, 1fr)',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
                     gap: '10px'
                 }}>
                     {modules.map(mod => (
@@ -86,7 +136,8 @@ const RailPadVendorDashboard = () => {
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'space-between',
-                                height: '85px',
+                                minHeight: '85px',
+                                height: 'auto',
                                 width: '100%',
                                 boxSizing: 'border-box',
                                 boxShadow: selectedModule === mod.id ? '0 0 0 1px #3b82f6' : 'none'
@@ -121,6 +172,28 @@ const RailPadVendorDashboard = () => {
                                 }}>
                                     {mod.subtitle}
                                 </span>
+                                {mod.underDevelopment && (
+                                    <span style={{
+                                        alignSelf: 'flex-start',
+                                        background: selectedModule === mod.id ? '#fffbeb' : '#fffbeb',
+                                        color: '#b45309',
+                                        border: '1px solid #fde68a',
+                                        borderRadius: '4px',
+                                        fontSize: '8.5px',
+                                        fontWeight: '800',
+                                        padding: '2px 6px',
+                                        marginTop: '4px',
+                                        textTransform: 'uppercase',
+                                        letterSpacing: '0.03em',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        lineHeight: '1'
+                                    }}>
+                                        <span style={{ display: 'inline-block', width: '4px', height: '4px', borderRadius: '50%', background: '#b45309' }}></span>
+                                        Under Development
+                                    </span>
+                                )}
                             </div>
                             <div style={{
                                 display: 'flex',

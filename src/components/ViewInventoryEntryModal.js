@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import Modal from './Modal';
 import StatusBadge from './StatusBadge';
 import inventoryService from '../services/inventoryService';
+import { getStoredUser } from '../services/authService';
 import './ViewInventoryEntryModal.css';
 
 /**
@@ -19,6 +20,7 @@ import './ViewInventoryEntryModal.css';
  */
 const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, onRefresh }) => {
   const [entry, setEntry] = useState(null);
+  const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -27,12 +29,19 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
     setError(null);
 
     try {
-      const response = await inventoryService.getInventoryEntryById(entryId);
+      const [response, historyResponse] = await Promise.all([
+        inventoryService.getInventoryEntryById(entryId),
+        inventoryService.getInventoryHistory(entryId)
+      ]);
 
       if (response.success) {
         setEntry(response.data);
       } else {
         setError(response.error || 'Failed to fetch entry details');
+      }
+
+      if (historyResponse.success) {
+        setHistory(historyResponse.data || []);
       }
     } catch (err) {
       setError('An error occurred while fetching entry details');
@@ -81,6 +90,32 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
 
   const modalFooter = (
     <div className="view-modal-footer">
+      {entry && entry.tcFilePath && (
+        <button
+          className="btn"
+          onClick={() => {
+            const user = getStoredUser();
+            const url = inventoryService.getTcFileUrl(entry.tcNumber, entry.vendorCode || user?.vendorCode || user?.userName || '');
+            if (url) window.open(url, '_blank');
+          }}
+          style={{
+            marginRight: 'auto',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            backgroundColor: '#10b981',
+            color: 'white',
+            fontWeight: 600,
+            border: 'none',
+            padding: '8px 16px',
+            borderRadius: '4px',
+            cursor: 'pointer'
+          }}
+        >
+          <span role="img" aria-label="pdf">📄</span>
+          TC PDF
+        </button>
+      )}
       {canModify && (
         <>
           <button className="btn btn-primary" onClick={handleEdit}>
@@ -233,6 +268,33 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
                     {entry.qtyLeftForInspection} {entry.unitOfMeasurement}
                   </span>
                 </div>
+                {entry.tcFilePath && (
+                  <div className="detail-row full-width">
+                    <span className="detail-label">TC Document:</span>
+                    <span className="detail-value">
+                      <a
+                        href="#view-tc"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '6px',
+                          color: '#3b82f6',
+                          fontWeight: 500,
+                          textDecoration: 'underline',
+                          cursor: 'pointer'
+                        }}
+                        onClick={(e) => {
+                          e.preventDefault();
+                          const user = getStoredUser();
+                          const url = inventoryService.getTcFileUrl(entry.tcNumber, entry.vendorCode || user?.vendorCode || user?.userName || '');
+                          if (url) window.open(url, '_blank');
+                        }}
+                      >
+                        📄 View Uploaded TC Document
+                      </a>
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -292,6 +354,45 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
                 </div>
               </div>
             </div>
+
+            {/* Consumption History Information */}
+            {history && history.length > 0 && (
+              <div className="detail-section">
+                <h4 className="section-title">Consumption History</h4>
+                <div className="history-table-container">
+                  <table className="history-table">
+                    <thead>
+                      <tr>
+                        <th>Inspection Call No.</th>
+                        <th>Date</th>
+                        <th>Offered Qty</th>
+                        <th>Status</th>
+                        <th>Certificate</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.map((h, idx) => (
+                        <tr key={idx}>
+                          <td style={{ fontWeight: 500 }}>{h.inspectionCallNo}</td>
+                          <td>{formatDate(h.inspectionDate)}</td>
+                          <td className="qty-cell">{h.offeredQuantity} {entry.unitOfMeasurement}</td>
+                          <td><StatusBadge status={h.status} /></td>
+                          <td>
+                            {h.certificateUrl ? (
+                              <a href={h.certificateUrl} target="_blank" rel="noreferrer" className="cert-link">
+                                📄 View
+                              </a>
+                            ) : (
+                              '-'
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
 
             {/* Audit Information */}
             <div className="detail-section">

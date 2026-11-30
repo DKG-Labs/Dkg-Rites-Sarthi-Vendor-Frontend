@@ -17,7 +17,8 @@ const CATEGORY_HIERARCHY = {
     "Special Sleepers": {
         "Turnouts, Points & Crossings": ["1 in 12 (Set): T-4218", "1 in 8.5 (Set): T-4865"],
         "Bridge Straight - Standard 60KG": ["RT-4088"],
-        "Bridge Approach - Standard 60KG": ["RT-4089", "RT-4090", "RT-4091", "RT-4092", "RT-4093", "RT-4094", "RT-4095", "RT-4096", "RT-4097"]
+        "Bridge Approach - Standard 60KG": ["RT-4089", "RT-4090", "RT-4091", "RT-4092", "RT-4093", "RT-4094", "RT-4095", "RT-4096", "RT-4097"],
+        "Special": ["RT-3504", "RT-8326", "RT-4148", "RT-4149", "RT-8838", "RT-4852"]
     },
     "Wider / Heavy-Duty": {},
     "Curved Track": {}
@@ -101,10 +102,16 @@ const BenchMouldMasterSection = ({ profiles = [] }) => {
     const fetchAllBMData = async () => {
         try {
             setLoading(true);
+            const selectedPlant = JSON.parse(localStorage.getItem('selectedPlant'));
+            const currentPlantId = selectedPlant ? selectedPlant.plantId : null;
+
             const data = await apiService.getAllBenchMouldStressLongline();
+            const filtered = currentPlantId
+                ? data.filter(master => String(master.plantId) === String(currentPlantId))
+                : data;
             const flattened = [];
             
-            data.forEach(master => {
+            filtered.forEach(master => {
                 const plantTypeLabel = master.plantType === 'STRESS' ? 'Stress Bench' : 'Longline';
                 master.details.forEach(detail => {
                     const isRange = detail.declarationMode?.toUpperCase() === 'RANGE';
@@ -421,6 +428,11 @@ const BenchMouldMasterSection = ({ profiles = [] }) => {
         const isLongLine = activeTabId === 'line-1';
         const isTurnout = formState.level3?.includes('Set');
         
+        const userId = sessionStorage.getItem('userId') || 0;
+        const vendorCode = sessionStorage.getItem('vendorCode');
+        const selectedPlant = JSON.parse(localStorage.getItem('selectedPlant'));
+        const plantId = selectedPlant ? selectedPlant.plantId : '';
+
         try {
             setLoading(true);
             const payload = {
@@ -428,7 +440,9 @@ const BenchMouldMasterSection = ({ profiles = [] }) => {
                 category: formState.level1 || "",
                 subCategory: formState.level2 || "",
                 drawingNo: formState.level3 || "",
-                createdBy: 118,
+                createdBy: userId,
+                vendorCode: vendorCode,
+                plantId: plantId,
                 details: items.map(item => {
                     const modeValue = (item.mode || formState.entryMode || "single").toLowerCase();
                     const isR = modeValue === 'range';
@@ -735,8 +749,8 @@ const BenchMouldMasterSection = ({ profiles = [] }) => {
 
             </div>
 
-            <div style={{ background: '#fff', padding: '32px', borderRadius: '24px', border: '1px solid #f1f5f9', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '32px' }}>
+            <div style={{ background: '#fff', padding: '20px', borderRadius: '12px', border: '1px solid #f1f5f9', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.02)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                     <h4 className="form-title-h4" style={{ margin: 0 }}>
                         Master Declaration Grid
                     </h4>
@@ -812,7 +826,7 @@ const BenchMouldMasterSection = ({ profiles = [] }) => {
                                     </tr>
                                 )
                             }) : (
-                                <tr><td colSpan="8" style={{ padding: '40px', textAlign: 'center', color: '#94a3b8' }}>No entries found</td></tr>
+                                <tr><td colSpan="8" style={{ padding: '28px', textAlign: 'center', color: '#94a3b8' }}>No entries found</td></tr>
                             )}
                         </tbody>
                     </table>

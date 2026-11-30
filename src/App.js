@@ -14,14 +14,16 @@ import { isAuthenticated, getStoredUser, getActiveRole } from './services/authSe
 import LoginPage from './pages/LoginPage';
 import SleeperVendorHost from './pages/SleeperVendorHost';
 import RailpadHost from './pages/RailpadHost';
+import VersionUpdateBanner from './components/common/VersionUpdateBanner';
+import SessionExpiryModal from './components/common/SessionExpiryModal';
 
 const App = () => {
   const [currentPage, setCurrentPage] = useState('vendor-dashboard');
   const [selectedCall, setSelectedCall] = useState(null);
   const [selectedCalls, setSelectedCalls] = useState([]);
   // const [userEmail] = useState('inspector@sarthi.com');
+  // eslint-disable-next-line no-unused-vars
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
 
   const [rmHeats, setRmHeats] = useState([{ heatNo: '', weight: '' }]);
   const [rmProductModel, setRmProductModel] = useState('MK-III');
@@ -86,210 +88,138 @@ const App = () => {
     hasRole(activeRole, 'SLEEPER_VENDOR') ||
     (user?.roleName?.length === 1 && (hasRole(user.roleName, 'Sleeper Vendor') || hasRole(user.roleName, 'SLEEPER_VENDOR')));
 
-  const isRailPadRole = hasRole(activeRole, 'Rail Pad Vendor') ||
+  const isRailPadRole = hasRole(activeRole, 'Rail Vendor') ||
     hasRole(activeRole, 'RAILPAD_USER') ||
-    (user?.roleName?.length === 1 && (hasRole(user.roleName, 'Rail Pad Vendor') || hasRole(user.roleName, 'RAILPAD_USER')));
+    (user?.roleName?.length === 1 && (hasRole(user.roleName, 'Rail Vendor') || hasRole(user.roleName, 'RAILPAD_USER')));
 
   return (
-    !isAuthenticated() || (user?.roleName?.length > 1 && !activeRole) ? (
-      <LoginPage />
-    ) : isSleeperRole ? (
-      <SleeperVendorHost />
-    ) : isRailPadRole ? (
-      <RailpadHost />
-    ) : (
-      <div>
-
-        <Header />
-
-        {/* <header className="app-header">
-        <div className="header-left">
-          <div className="app-logo">SARTHI</div>
-          <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>
-            Inspection Engineer Dashboard
-          </div>
-        </div>
-
-        <div className="header-right">
-          <button
-            className="btn btn-sm btn-outline hamburger-btn"
-            onClick={() => setIsSidebarOpen(open => !open)}
-            aria-label="Toggle menu"
-            style={{ marginRight: '8px' }}
-          >
-            ☰
-          </button>
-
-          <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>
-            {new Date('2025-11-14T17:00:00').toLocaleString()}
-          </div>
-
-          <div className="user-info">
-            <div className="user-avatar">IE</div>
-            <div>
-              <div style={{ fontWeight: 'var(--font-weight-medium)', color: 'var(--color-text)' }}>
-                Vendor Dashboard
-              </div>
-              <div>{userEmail}</div>
+    <>
+      <VersionUpdateBanner />
+      <SessionExpiryModal />
+      {!isAuthenticated() || (user?.roleName?.length > 1 && !activeRole) ? (
+        <LoginPage />
+      ) : isSleeperRole ? (
+        <SleeperVendorHost />
+      ) : isRailPadRole ? (
+        <RailpadHost />
+      ) : (
+        <div>
+          <Header setIsSidebarOpen={setIsSidebarOpen} />
+          {/* <header className="app-header">
+          <div className="header-left">
+            <div className="app-logo">SARTHI</div>
+            <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>
+              Inspection Engineer Dashboard
             </div>
           </div>
 
-          <button className="btn btn-sm btn-outline">Logout</button>
-        </div>
-      </header> */}
-
-        <div className={`app-container ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-
-          <aside className={`sidebar ${isSidebarOpen ? 'open' : ''} ${isSidebarCollapsed ? 'collapsed' : ''}`}>
+          <div className="header-right">
             <button
-              className="sidebar-toggle-btn"
-              onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-              aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              className="btn btn-sm btn-outline hamburger-btn"
+              onClick={() => setIsSidebarOpen(open => !open)}
+              aria-label="Toggle menu"
+              style={{ marginRight: '8px' }}
             >
-              {isSidebarCollapsed ? '»' : '«'}
+              ☰
             </button>
 
-            <nav>
-              <ul className="sidebar-nav">
+            <div style={{ fontSize: 'var(--font-size-sm)', color: 'var(--color-text-secondary)' }}>
+              {new Date('2025-11-14T17:00:00').toLocaleString()}
+            </div>
 
-                {/* <li
-                className={`sidebar-item ${currentPage === 'landing' ? 'active' : ''}`}
-                onClick={() => { handleBackToLanding(); setIsSidebarOpen(false); }}
-                title="Landing Page"
-              >
-                <span className="sidebar-icon">🏠</span>
-                <span className="sidebar-text">Landing Page</span>
-              </li>
+            <div className="user-info">
+              <div className="user-avatar">IE</div>
+              <div>
+                <div style={{ fontWeight: 'var(--font-weight-medium)', color: 'var(--color-text)' }}>
+                  Vendor Dashboard
+                </div>
+                <div>{userEmail}</div>
+              </div>
+            </div>
 
-              <li
-                className={`sidebar-item ${currentPage === 'raw-material' ? 'active' : ''}`}
-                onClick={() => { if (selectedCall) { setCurrentPage('raw-material'); setIsSidebarOpen(false); } }}
-                style={{ opacity: selectedCall ? 1 : 0.5, cursor: selectedCall ? 'pointer' : 'not-allowed' }}
-                title="Raw Material Inspection"
-              >
-                <span className="sidebar-icon">📦</span>
-                <span className="sidebar-text">Raw Material Inspection</span>
-              </li>
+            <button className="btn btn-sm btn-outline">Logout</button>
+          </div>
+        </header> */}
 
-              <li
-                className={`sidebar-item ${currentPage === 'process' ? 'active' : ''}`}
-                onClick={() => { if (selectedCall) { setCurrentPage('process'); setIsSidebarOpen(false); } }}
-                style={{ opacity: selectedCall ? 1 : 0.5, cursor: selectedCall ? 'pointer' : 'not-allowed' }}
-                title="Process Inspection"
-              >
-                <span className="sidebar-icon">⚙️</span>
-                <span className="sidebar-text">Process Inspection</span>
-              </li>
+          <div className="app-container">
 
-              <li
-                className={`sidebar-item ${currentPage === 'final-product' ? 'active' : ''}`}
-                onClick={() => { if (selectedCall) { setCurrentPage('final-product'); setIsSidebarOpen(false); } }}
-                style={{ opacity: selectedCall ? 1 : 0.5, cursor: selectedCall ? 'pointer' : 'not-allowed' }}
-                title="Final Product Inspection"
-              >
-                <span className="sidebar-icon">✅</span>
-                <span className="sidebar-text">Final Product Inspection</span>
-              </li> */}
+            <main className="main-content">
 
-                {/* ⭐ Vendor Dashboard Sidebar Button */}
-                <li
-                  className={`sidebar-item ${currentPage === 'vendor-dashboard' ? 'active' : ''}`}
-                  onClick={() => { setCurrentPage('vendor-dashboard'); setIsSidebarOpen(false); }}
-                  title="Vendor Dashboard"
-                >
-                  <span className="sidebar-icon">🏭</span>
-                  <span className="sidebar-text">Vendor Dashboard</span>
-                </li>
+              {currentPage === 'landing' && (
+                <IELandingPage
+                  onStartInspection={handleStartInspection}
+                  onStartMultipleInspections={handleStartMultipleInspections}
+                />
+              )}
 
-              </ul>
-            </nav>
-          </aside>
+              {currentPage === 'initiation' && selectedCall && (
+                <InspectionInitiationPage
+                  call={selectedCall}
+                  onProceed={handleProceedToInspection}
+                  onBack={handleBackToLanding}
+                />
+              )}
 
-          {/* Mobile overlay */}
-          {isSidebarOpen && (
-            <div
-              className="sidebar-overlay"
-              onClick={() => setIsSidebarOpen(false)}
-              aria-hidden="true"
-            />
-          )}
+              {currentPage === 'multi-initiation' && selectedCalls.length > 0 && (
+                <MultiTabInspectionInitiationPage
+                  calls={selectedCalls}
+                  onProceed={handleProceedToInspection}
+                  onBack={handleBackToLanding}
+                />
+              )}
 
-          <main className="main-content">
+              {currentPage === 'raw-material' && (
+                <RawMaterialDashboard
+                  onBack={handleBackToLanding}
+                  onNavigateToSubModule={handleNavigateToSubModule}
+                  onHeatsChange={setRmHeats}
+                  onProductModelChange={setRmProductModel}
+                />
+              )}
 
-            {currentPage === 'landing' && (
-              <IELandingPage
-                onStartInspection={handleStartInspection}
-                onStartMultipleInspections={handleStartMultipleInspections}
-              />
-            )}
+              {currentPage === 'process' && (
+                <ProcessDashboard onBack={handleBackToLanding} />
+              )}
 
-            {currentPage === 'initiation' && selectedCall && (
-              <InspectionInitiationPage
-                call={selectedCall}
-                onProceed={handleProceedToInspection}
-                onBack={handleBackToLanding}
-              />
-            )}
+              {currentPage === 'final-product' && (
+                <FinalProductDashboard onBack={handleBackToLanding} />
+              )}
 
-            {currentPage === 'multi-initiation' && selectedCalls.length > 0 && (
-              <MultiTabInspectionInitiationPage
-                calls={selectedCalls}
-                onProceed={handleProceedToInspection}
-                onBack={handleBackToLanding}
-              />
-            )}
+              {/* ⭐ Vendor Dashboard Page Render */}
+              {currentPage === 'vendor-dashboard' && (
+                <VendorDashboardPage onBack={handleBackToLanding} />
+              )}
 
-            {currentPage === 'raw-material' && (
-              <RawMaterialDashboard
-                onBack={handleBackToLanding}
-                onNavigateToSubModule={handleNavigateToSubModule}
-                onHeatsChange={setRmHeats}
-                onProductModelChange={setRmProductModel}
-              />
-            )}
+              {/* Sub Module Pages */}
+              {currentPage === 'calibration-documents' && (
+                <CalibrationDocumentsPage
+                  onBack={handleBackToRawMaterial}
+                  heats={rmHeats}
+                />
+              )}
 
-            {currentPage === 'process' && (
-              <ProcessDashboard onBack={handleBackToLanding} />
-            )}
+              {currentPage === 'visual-material-testing' && (
+                <VisualMaterialTestingPage
+                  onBack={handleBackToRawMaterial}
+                  heats={rmHeats}
+                  productModel={rmProductModel}
+                />
+              )}
 
-            {currentPage === 'final-product' && (
-              <FinalProductDashboard onBack={handleBackToLanding} />
-            )}
+              {currentPage === 'summary-reports' && (
+                <SummaryReportsPage onBack={handleBackToRawMaterial} />
+              )}
 
-            {/* ⭐ Vendor Dashboard Page Render */}
-            {currentPage === 'vendor-dashboard' && (
-              <VendorDashboardPage onBack={handleBackToLanding} />
-            )}
-
-            {/* Sub Module Pages */}
-            {currentPage === 'calibration-documents' && (
-              <CalibrationDocumentsPage
-                onBack={handleBackToRawMaterial}
-                heats={rmHeats}
-              />
-            )}
-
-            {currentPage === 'visual-material-testing' && (
-              <VisualMaterialTestingPage
-                onBack={handleBackToRawMaterial}
-                heats={rmHeats}
-                productModel={rmProductModel}
-              />
-            )}
-
-            {currentPage === 'summary-reports' && (
-              <SummaryReportsPage onBack={handleBackToRawMaterial} />
-            )}
-
-          </main>
+            </main>
+          </div>
         </div>
-      </div>
-    )
+      )}
+    </>
   );
-
 };
 
 export default App;
+
 
 
 

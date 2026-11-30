@@ -1,25 +1,58 @@
 {
   "version": 2,
-  "builds": [
+  "headers": [
     {
-      "src": "package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "distDir": "build"
-      }
+      "source": "/(index.html|version.json|sleeper-vendor/index.html|railpad/index.html)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache, no-store, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/static/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(sleeper-vendor|railpad)/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
     }
   ],
-  "routes": [
+  "rewrites": [
     {
-      "handle": "filesystem"
+      "source": "/immsapi/:path*",
+      "destination": "/api/imms-proxy?path=:path*"
     },
     {
-      "src": "/railpad/(.*)",
-      "dest": "/railpad/$1"
+      "source": "/sleeper-vendor/assets/:path*",
+      "destination": "/sleeper-vendor/assets/:path*"
     },
     {
-      "src": "\/(.*)",
-      "dest": "/index.html"
+      "source": "/sleeper-vendor/:path*",
+      "destination": "/sleeper-vendor/index.html"
+    },
+    {
+      "source": "/railpad/assets/:path*",
+      "destination": "/railpad/assets/:path*"
+    },
+    {
+      "source": "/railpad/:path*",
+      "destination": "/railpad/index.html"
+    },
+    {
+      "source": "/((?!sleeper-vendor|railpad|api|immsapi).*)",
+      "destination": "/index.html"
     }
   ]
 }

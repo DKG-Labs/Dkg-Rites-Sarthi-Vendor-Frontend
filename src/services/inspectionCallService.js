@@ -67,7 +67,10 @@ const inspectionCallService = {
           unitAddress: rmInspectionData.unit_address,
           remarks: rmInspectionData.remarks || '',
           createdBy: parseInt(user.userId) || user.userId, // Use logged-in userId
-          updatedBy: parseInt(user.userId) || user.userId  // Also set updatedBy
+          updatedBy: parseInt(user.userId) || user.userId,  // Also set updatedBy
+          callNature: rmInspectionData.call_nature || rmInspectionData.callNature || 'FRESH',
+          isDivertedMaterial: rmInspectionData.call_nature === 'DIVERTED' || Boolean(rmInspectionData.is_diverted_material),
+          sourceIcNo: rmInspectionData.source_ic_no || null
         },
         rmInspectionDetails: {
           // Required fields - use defaults if not provided (for testing without inventory)
@@ -176,6 +179,24 @@ const inspectionCallService = {
   },
 
   /**
+   * Get heat details by PO Serial No
+   * @param {string} poSrNo - PO Serial Number
+   * @returns {Promise<Object>} - API response with heat details
+   */
+  getHeatDetailsByPoSrNo: async (poSrNo) => {
+    try {
+      // Need to prefix with /rm-inspection/ since that's what the backend endpoint uses
+      const response = await httpClient.get(
+        `/rm-inspection/heat-details/by-po-item?poSrNo=${encodeURIComponent(poSrNo)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('Error fetching heat details by PO Item:', error);
+      throw error;
+    }
+  },
+
+  /**
    * Get RM Inspection Call by IC Number
    * @param {string} icNumber - IC Number
    * @returns {Promise<Object>} - API response with RM IC details
@@ -233,11 +254,19 @@ const inspectionCallService = {
    * @param {string} poNo - Purchase Order Number (optional)
    * @returns {Promise<Object>} - API response with list of completed RM IC certificate numbers
    */
-  getCompletedRmIcNumbers: async (poSerialNo = null) => {
+  getCompletedRmIcNumbers: async (poSerialNo = null, callCategory = null) => {
     try {
-      const endpoint = poSerialNo
-        ? `/raw-material/completed-rm-ics?poSerialNo=${encodeURIComponent(poSerialNo)}`
-        : '/raw-material/completed-rm-ics';
+      let endpoint = '/raw-material/completed-rm-ics';
+      const params = [];
+      if (poSerialNo) {
+        params.push(`poSerialNo=${encodeURIComponent(poSerialNo)}`);
+      }
+      if (callCategory) {
+        params.push(`callCategory=${encodeURIComponent(callCategory)}`);
+      }
+      if (params.length > 0) {
+        endpoint += `?${params.join('&')}`;
+      }
       const response = await httpClient.get(endpoint);
       return response;
     } catch (error) {
@@ -252,11 +281,11 @@ const inspectionCallService = {
    * @param {string} rmIcNumber - RM IC Number (call_no from inspection_complete_details)
    * @returns {Promise<Object>} - API response with heat numbers and details
    */
-  getHeatNumbersByRmIcNumber: async (rmIcNumber) => {
+  getHeatNumbersByRmIcNumber: async (rmIcNumber, excludeDiverted = false) => {
     try {
       const callNo = normalizeIc(rmIcNumber);
       const response = await httpClient.get(
-        `/raw-material/heats-by-rm-ic/${encodeURIComponent(callNo)}`
+        `/raw-material/heats-by-rm-ic/${encodeURIComponent(callNo)}${excludeDiverted ? '?excludeDiverted=true' : ''}`
       );
       return response;
     } catch (error) {
@@ -605,14 +634,48 @@ const inspectionCallService = {
    * @param {string} poSerialNo - PO Serial Number
    * @returns {Promise<Object>} - API response with list of RM IC certificate numbers
    */
-  getRmIcCertificates: async (poSerialNo) => {
+  getRmIcCertificates: async (poSerialNo, callCategory = null) => {
     try {
-      const response = await httpClient.get(
-        `/final-material/rm-ic-certificates?poSerialNo=${encodeURIComponent(poSerialNo)}`
-      );
+      let endpoint = `/final-material/rm-ic-certificates?poSerialNo=${encodeURIComponent(poSerialNo)}`;
+      if (callCategory) {
+        endpoint += `&callCategory=${encodeURIComponent(callCategory)}`;
+      }
+      const response = await httpClient.get(endpoint);
       return response;
     } catch (error) {
       console.error('Error fetching RM IC certificates:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get Diverted Process IC certificate numbers for target PO Serial Number
+   * @param {string} poSerialNo - PO Serial Number
+   * @returns {Promise<Object>} - API response with list of Process IC certificate numbers
+   */
+  getDivertedProcessIcs: async (poSerialNo) => {
+    try {
+      const endpoint = `/final-material/diverted-process-ics?poSerialNo=${encodeURIComponent(poSerialNo)}`;
+      const response = await httpClient.get(endpoint);
+      return response;
+    } catch (error) {
+      console.error('Error fetching diverted Process IC certificates:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get RM IC certificate numbers associated with a Process IC
+   * @param {string} processCertificateNo - Process IC certificate number
+   * @returns {Promise<Object>} - API response with list of RM IC numbers
+   */
+  getRmIcsByProcessCertificate: async (processCertificateNo) => {
+    try {
+      const endpoint = `/final-material/rm-ic-by-process?processCertificateNo=${encodeURIComponent(processCertificateNo)}`;
+      const response = await httpClient.get(endpoint);
+      return response;
+    } catch (error) {
+      console.error('Error fetching RM ICs by Process certificate:', error);
       throw error;
     }
   },
@@ -658,11 +721,13 @@ const inspectionCallService = {
    * @param {string} rmCertificateNo - RM IC certificate number
    * @returns {Promise<Object>} - API response with list of heat numbers
    */
-  getHeatNumbersByLotNumber: async (lotNumber, rmCertificateNo) => {
+  getHeatNumbersByLotNumber: async (lotNumber, rmCertificateNo, processCertificateNo) => {
     try {
-      const response = await httpClient.get(
-        `/final-material/heat-numbers-by-lot?lotNumber=${encodeURIComponent(lotNumber)}&rmCertificateNo=${encodeURIComponent(rmCertificateNo)}`
-      );
+      let url = `/final-material/heat-numbers-by-lot?lotNumber=${encodeURIComponent(lotNumber || '')}&rmCertificateNo=${encodeURIComponent(rmCertificateNo || '')}`;
+      if (processCertificateNo) {
+        url += `&processCertificateNo=${encodeURIComponent(processCertificateNo)}`;
+      }
+      const response = await httpClient.get(url);
       return response;
     } catch (error) {
       console.error('Error fetching heat numbers by lot number:', error);
@@ -742,13 +807,20 @@ const inspectionCallService = {
    * @param {string} poNo - PO number
    * @returns {Promise<Object>} - API response with heat summary data
    */
-  getHeatSummaryData: async (heatNo, poNo) => {
+  getHeatSummaryData: async (heatNo, poNo, callNo = '', vendorCode = '') => {
     try {
-      console.log(`📊 Fetching heat summary for Heat: ${heatNo}, PO: ${poNo}`);
+      console.log(`📊 Fetching heat summary for Heat: ${heatNo}, PO: ${poNo}, CallNo: ${callNo}, Vendor: ${vendorCode}`);
 
-      const response = await httpClient.get(
-        `/processIe/getManufaturedQtyOfPo/${heatNo}/${poNo}`
-      );
+      const params = new URLSearchParams();
+      if (callNo) params.append('callNo', callNo);
+      if (vendorCode) params.append('vendorCode', vendorCode);
+
+      const queryString = params.toString();
+      const url = queryString 
+        ? `/processIe/getManufaturedQtyOfPo/${encodeURIComponent(heatNo)}/${encodeURIComponent(poNo)}?${queryString}`
+        : `/processIe/getManufaturedQtyOfPo/${encodeURIComponent(heatNo)}/${encodeURIComponent(poNo)}`;
+
+      const response = await httpClient.get(url);
       return response;
     } catch (error) {
       console.error('Error fetching heat summary data:', error);
@@ -846,6 +918,309 @@ const inspectionCallService = {
       throw error;
     }
   },
+
+  /**
+   * Get the total quantity offered in previous Final Inspection Calls for a
+   * specific heat and lot
+   * @param {string} heatNo - Heat number
+   * @param {string} lotNo - Lot number
+   * @param {string} [poNo] - Purchase Order Number
+   * @param {string} [poSerialNo] - PO Serial Number
+   * @returns {Promise<Object>} - API response with offered quantity
+   */
+  getOfferedEarlierQuantity: async (heatNo, lotNo, poNo, poSerialNo) => {
+    try {
+      let url = `/final-material/offered-earlier?heatNo=${encodeURIComponent(heatNo)}&lotNo=${encodeURIComponent(lotNo)}`;
+      if (poNo) {
+        url += `&poNo=${encodeURIComponent(poNo)}`;
+      }
+      if (poSerialNo) {
+        url += `&poSerialNo=${encodeURIComponent(poSerialNo)}`;
+      }
+      const response = await httpClient.get(url);
+      return response;
+    } catch (error) {
+      console.error('Error fetching offered earlier quantity:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Modify a Raw Material Inspection Call (PATCH)
+   * Endpoint: PATCH /api/raw-material/modifyInspectionCall?icNumber=...
+   * Only non-null fields in the DTO will be updated (backend uses null-check to skip unchanged fields).
+   *
+   * @param {string} icNumber - IC Number to modify
+   * @param {Object} icFields - Partial InspectionCallRequestDto fields to update
+   * @param {Object} rmFields - Partial RmInspectionDetailsRequestDto fields to update
+   * @returns {Promise<Object>} - API response with updated InspectionCall
+   */
+  modifyRMInspectionCall: async (icNumber, icFields = {}, rmFields = {}) => {
+    try {
+      console.log('📝 Modifying RM Inspection Call:', icNumber, { icFields, rmFields });
+      const payload = {
+        inspectionCall: Object.keys(icFields).length > 0 ? icFields : null,
+        rmInspectionDetails: Object.keys(rmFields).length > 0 ? rmFields : null
+      };
+      const response = await httpClient.patch(
+        `/raw-material/modifyInspectionCall?icNumber=${encodeURIComponent(icNumber)}`,
+        payload
+      );
+      console.log('✅ Modify RM IC response:', response);
+      return response;
+    } catch (error) {
+      console.error('❌ Error modifying RM inspection call:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Modify a Process Inspection Call (PATCH)
+   * Endpoint: PATCH /api/process-material/modifyInspectionCall?icNumber=...
+   *
+   * @param {string} icNumber - IC Number to modify
+   * @param {Object} icFields - Partial InspectionCallRequestDto fields to update
+   * @param {Array} processDetails - Partial ProcessInspectionDetailsRequestDto fields to update
+   * @returns {Promise<Object>} - API response
+   */
+  modifyProcessInspectionCall: async (icNumber, icFields = {}, processDetails = []) => {
+    try {
+      console.log('📝 Modifying Process Inspection Call:', icNumber, { icFields, processDetails });
+      const payload = {
+        inspectionCall: Object.keys(icFields).length > 0 ? icFields : null,
+        processInspectionDetails: processDetails.length > 0 ? processDetails : null
+      };
+      const response = await httpClient.patch(
+        `/process-material/modifyInspectionCall?icNumber=${encodeURIComponent(icNumber)}`,
+        payload
+      );
+      console.log('✅ Modify Process IC response:', response);
+      return response;
+    } catch (error) {
+      console.error('❌ Error modifying Process inspection call:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Modify a Final Inspection Call (PATCH)
+   * Endpoint: PATCH /api/final-material/modifyInspectionCall?icNumber=...
+   *
+   * @param {string} icNumber - IC Number to modify
+   * @param {Object} icFields - Partial InspectionCallRequestDto fields to update
+   * @param {Object} finalDetails - Partial FinalInspectionDetailsRequestDto fields to update
+   * @param {Array} lotDetails - Partial FinalInspectionLotDetailsRequestDto fields to update
+   * @returns {Promise<Object>} - API response
+   */
+  modifyFinalInspectionCall: async (icNumber, icFields = {}, finalDetails = {}, lotDetails = []) => {
+    try {
+      console.log('📝 Modifying Final Inspection Call:', icNumber, { icFields, finalDetails, lotDetails });
+      const payload = {
+        inspectionCall: Object.keys(icFields).length > 0 ? icFields : null,
+        finalInspectionDetails: Object.keys(finalDetails).length > 0 ? finalDetails : null,
+        finalLotDetails: lotDetails.length > 0 ? lotDetails : null
+      };
+      const response = await httpClient.patch(
+        `/final-material/modifyInspectionCall?icNumber=${encodeURIComponent(icNumber)}`,
+        payload
+      );
+      console.log('✅ Modify Final IC response:', response);
+      return response;
+    } catch (error) {
+      console.error('❌ Error modifying Final inspection call:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get RM Inspection Call full details by IC Number (for modify pre-fill)
+   * Uses GET /api/raw-material/calls/ic-number/{icNumber}
+   * @param {string} icNumber - IC Number
+   * @returns {Promise<Object>} - API response
+   */
+  getICDetailsByNumber: async (icNumber) => {
+    try {
+      console.log(`📋 Fetching IC details for pre-fill: ${icNumber}`);
+      const response = await httpClient.get(
+        `/raw-material/calls/ic-number/${encodeURIComponent(icNumber)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('❌ Error fetching IC details by number:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Withdraw an inspection call
+   * @param {Object} withdrawalData - Data for withdrawal (workflowTransitionId, requestId, remarks, actionBy)
+   * @returns {Promise<Object>} - API response
+   */
+  withdrawCall: async (withdrawalData) => {
+    try {
+      console.log('📤 Sending Withdrawal request:', withdrawalData);
+      const response = await httpClient.post(
+        '/workflow/withdraw',
+        withdrawalData
+      );
+      console.log('✅ Withdrawal successful:', response);
+      return response;
+    } catch (error) {
+      console.error('❌ Error withdrawing call:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get workflow transition history for a specific request ID
+   * @param {string} requestId - Request ID (e.g. call number or production declaration ID)
+   * @returns {Promise<Object>} - API response with workflow history
+   */
+  getWorkflowHistory: async (requestId) => {
+    try {
+      console.log(`📋 Fetching workflow transition history for Request ID: ${requestId}`);
+      const response = await httpClient.get(
+        `/railpad-workflow/WorkflowTransitionHistory?requestId=${encodeURIComponent(requestId)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('❌ Error fetching workflow transition history:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get Process Inspection Call full details by IC Number (for modify pre-fill)
+   * GET /api/process-material/inspection-call-details/{callNo}
+   * @param {string} icNumber - IC Number
+   * @returns {Promise<Object>} - API response
+   */
+  getProcessICDetailsByNumber: async (icNumber) => {
+    try {
+      console.log(`📋 Fetching Process IC details for pre-fill: ${icNumber}`);
+      const response = await httpClient.get(
+        `/process-material/inspection-call-details/${encodeURIComponent(icNumber)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('❌ Error fetching Process IC details by number:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get Final Inspection Call full details by IC Number (for modify pre-fill)
+   * GET /api/final-material/inspection/{callNo}
+   * @param {string} icNumber - IC Number
+   * @returns {Promise<Object>} - API response
+   */
+  getFinalICDetailsByNumber: async (icNumber) => {
+    try {
+      console.log(`📋 Fetching Final IC details for pre-fill: ${icNumber}`);
+      const response = await httpClient.get(
+        `/final-material/inspection/${encodeURIComponent(icNumber)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('❌ Error fetching Final IC details by number:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Get Heat Details by IC Number (for Vendor Dashboard Completed Calls Action modal)
+   * GET /api/rm-inspection/heat-details/{callNo}
+   * @param {string} icNumber - IC Number
+   * @returns {Promise<Object>} - API response
+   */
+  getHeatDetails: async (icNumber) => {
+    try {
+      console.log(`📋 Fetching Heat Details for IC: ${icNumber}`);
+      const response = await httpClient.get(
+        `/rm-inspection/heat-details/${encodeURIComponent(icNumber)}`
+      );
+      return response;
+    } catch (error) {
+      console.error('❌ Error fetching Heat Details:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Fetch cancelled calls requiring charges payment for ERC vendor
+   */
+  getCancelledCallsForPayment: async (plantId, vendorCode) => {
+    try {
+      const params = {};
+      if (plantId) params.plantId = plantId;
+      if (vendorCode) params.vendorCode = vendorCode;
+      const response = await httpClient.get('/cancelledCallsForPayment', { params });
+      return response?.responseData || response?.data || response || [];
+    } catch (error) {
+      console.error('Error fetching cancelled calls for payment:', error);
+      return [];
+    }
+  },
+
+  /**
+   * Check if plant is blocked from raising new calls due to unpaid cancellation charges
+   */
+  checkPlantPaymentBlock: async (plantId, vendorCode) => {
+    try {
+      const params = {};
+      if (plantId) params.plantId = plantId;
+      if (vendorCode) params.vendorCode = vendorCode;
+      const response = await httpClient.get('/checkPlantPaymentBlock', { params });
+      return response?.responseData || response?.data || { blocked: false };
+    } catch (error) {
+      console.error('Error checking plant payment block:', error);
+      return { blocked: false };
+    }
+  },
+
+  /**
+   * Get detailed cancellation records for a call
+   */
+  getCancellationDetails: async (callNo) => {
+    try {
+      const response = await httpClient.get(`/cancellationDetails/${encodeURIComponent(callNo)}`);
+      return response?.responseData || response?.data || null;
+    } catch (error) {
+      console.error('Error fetching cancellation details:', error);
+      return null;
+    }
+  },
+
+  /**
+   * Verify IBS Payment status via backend proxy
+   */
+  verifyIbsPayment: async (caseNo, callDate, ibsCallSno, callNo) => {
+    try {
+      const response = await httpClient.post('/verify-ibs-payment', {
+        caseNo,
+        callDate,
+        ibsCallSno: Number(ibsCallSno),
+        callNo
+      });
+      return response?.responseData || response?.data || response;
+    } catch (error) {
+      console.error('Error in verifyIbsPayment:', error);
+      throw error;
+    }
+  },
+
+  /**
+   * Mark cancelled call payment as approved in backend liability table
+   */
+  markPaymentApproved: async (callNo) => {
+    try {
+      const response = await httpClient.post('/mark-payment-approved', { callNo });
+      return response?.responseData || response?.data || response;
+    } catch (error) {
+      console.error('Error in markPaymentApproved:', error);
+      throw error;
+    }
+  }
 };
 
 export default inspectionCallService;
