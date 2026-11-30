@@ -1147,10 +1147,11 @@ const inspectionCallService = {
    */
   getCancelledCallsForPayment: async (plantId, vendorCode) => {
     try {
-      const params = {};
-      if (plantId) params.plantId = plantId;
-      if (vendorCode) params.vendorCode = vendorCode;
-      const response = await httpClient.get('/cancelledCallsForPayment', { params });
+      const params = new URLSearchParams();
+      if (plantId) params.set('plantId', plantId);
+      if (vendorCode) params.set('vendorCode', vendorCode);
+      const query = params.toString();
+      const response = await httpClient.get(`/cancelledCallsForPayment${query ? `?${query}` : ''}`);
       return response?.responseData || response?.data || response || [];
     } catch (error) {
       console.error('Error fetching cancelled calls for payment:', error);
@@ -1163,14 +1164,19 @@ const inspectionCallService = {
    */
   checkPlantPaymentBlock: async (plantId, vendorCode) => {
     try {
-      const params = {};
-      if (plantId) params.plantId = plantId;
-      if (vendorCode) params.vendorCode = vendorCode;
-      const response = await httpClient.get('/checkPlantPaymentBlock', { params });
-      return response?.responseData || response?.data || { blocked: false };
+      const params = new URLSearchParams();
+      if (plantId) params.set('plantId', plantId);
+      if (vendorCode) params.set('vendorCode', vendorCode);
+      const query = params.toString();
+      const response = await httpClient.get(`/checkPlantPaymentBlock${query ? `?${query}` : ''}`);
+      const result = response?.responseData || response?.data || response;
+      if (typeof result?.blocked !== 'boolean') {
+        throw new Error('Payment block check returned an invalid response.');
+      }
+      return result;
     } catch (error) {
       console.error('Error checking plant payment block:', error);
-      return { blocked: false };
+      throw error;
     }
   },
 
