@@ -3,7 +3,10 @@ import ReactDOM from 'react-dom';
 import { apiService } from '../../../services/api';
 import { BASE_URL } from '../../../services/api';
 
-const EditableSleeperTags = ({ sleepers, onChange, isReadOnly }) => {
+// Lot rejected (failed water cube / MR test): same colours as the badge on the Production Declaration list
+const LOT_REJECTED_COLORS = { background: '#fef2f2', color: '#991b1b', border: '#fecaca' };
+
+const EditableSleeperTags = ({ sleepers, onChange, isReadOnly, rejected = false, rejectedReason }) => {
     const [editingIndex, setEditingIndex] = useState(null);
     const [editValue, setEditValue] = useState('');
 
@@ -46,12 +49,12 @@ const EditableSleeperTags = ({ sleepers, onChange, isReadOnly }) => {
             }}
         >
             {sleepers.map((sleeper, idx) => (
-                <div key={idx} style={{
+                <div key={idx} title={rejected ? (rejectedReason || undefined) : undefined} style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    background: '#e6f4f5',
-                    color: '#2c5a62',
-                    border: '1.5px solid #42818c',
+                    background: rejected ? LOT_REJECTED_COLORS.background : '#e6f4f5',
+                    color: rejected ? LOT_REJECTED_COLORS.color : '#2c5a62',
+                    border: `1.5px solid ${rejected ? LOT_REJECTED_COLORS.border : '#42818c'}`,
                     padding: '4px 8px',
                     borderRadius: '6px',
                     fontSize: '13px',
@@ -108,6 +111,10 @@ const EditableSleeperTags = ({ sleepers, onChange, isReadOnly }) => {
 };
 
 const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isReadOnly, currentDeclarations }) => {
+    // Lot status comes from the backend (production_declaration.lot_status via the detail API)
+    const lotRejected = Boolean(initialData?.lotRejected);
+    const lotRejectionReason = initialData?.lotRejectionReason;
+    const lotRejectedAt = initialData?.lotRejectedAt;
     const [masterBenches, setMasterBenches] = useState([]);
     const [masterLongLines, setMasterLongLines] = useState([]);
     const [plantProfiles, setPlantProfiles] = useState([]);
@@ -1915,6 +1922,30 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
                 </button>
                 <h2 style={{ margin: 0, color: '#1e293b', fontWeight: '800' }}>New Shift Production Declaration</h2>
             </div>
+            {lotRejected && (
+                // Whole batch rejected and returned to the vendor: every sleeper below is rejected
+                <div style={{
+                    marginBottom: '16px',
+                    padding: '12px 16px',
+                    borderRadius: '10px',
+                    background: LOT_REJECTED_COLORS.background,
+                    color: LOT_REJECTED_COLORS.color,
+                    border: `1px solid ${LOT_REJECTED_COLORS.border}`,
+                    fontSize: '13px'
+                }}>
+                    <div style={{ fontWeight: '800' }}>
+                        LOT REJECTED – RETURNED TO VENDOR. All sleepers of this batch are rejected.
+                    </div>
+                    {lotRejectionReason && (
+                        <div style={{ marginTop: '4px', fontWeight: '500' }}>Reason: {lotRejectionReason}</div>
+                    )}
+                    {lotRejectedAt && (
+                        <div style={{ marginTop: '2px', fontWeight: '500' }}>
+                            Rejected on: {String(lotRejectedAt).replace('T', ' ').split('.')[0]}
+                        </div>
+                    )}
+                </div>
+            )}
             <style>
                 {`
                     /* Custom Date Picker Indicator Styling (Optional) */
@@ -2514,6 +2545,8 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
                                                                 <EditableSleeperTags 
                                                                     sleepers={entry.sleepers || []} 
                                                                     isReadOnly={isReadOnly}
+                                                                    rejected={lotRejected}
+                                                                    rejectedReason={lotRejectionReason}
                                                                     onChange={(newSleepers) => {
                                                                         const updatedEntries = stressBenchEntries.map(eItem =>
                                                                             eItem.id === entry.id ? { ...eItem, sleepers: newSleepers } : eItem
@@ -2938,6 +2971,8 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
                                                                 <EditableSleeperTags 
                                                                     sleepers={entry.sleepers || []} 
                                                                     isReadOnly={isReadOnly}
+                                                                    rejected={lotRejected}
+                                                                    rejectedReason={lotRejectionReason}
                                                                     onChange={(newSleepers) => {
                                                                         const updatedEntries = longLineEntries.map(eItem =>
                                                                             eItem.id === entry.id ? { ...eItem, sleepers: newSleepers } : eItem
