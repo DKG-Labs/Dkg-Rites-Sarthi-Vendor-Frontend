@@ -63,6 +63,21 @@ const App = () => {
     if (authToken) {
         localStorage.setItem('railpad_token', authToken);
     }
+
+    const handleProfileUpdated = (event) => {
+        const details = event?.detail?.details;
+        const liveName = details?.companyName || event?.detail?.profile?.fullName;
+        if (liveName && !String(liveName).startsWith(':')) {
+            setVendorName(liveName);
+        }
+        const savedPlantId = localStorage.getItem('railpad_selectedPlantId');
+        const savedPlantName = localStorage.getItem('railpad_selectedPlantName');
+        if (savedPlantId && savedPlantId !== '1' && savedPlantName) {
+            setSelectedPlant(prev => (prev ? { ...prev, plantId: savedPlantId, plantName: savedPlantName } : prev));
+        }
+    };
+    window.addEventListener('sarthi:vendor-profile-updated', handleProfileUpdated);
+    return () => window.removeEventListener('sarthi:vendor-profile-updated', handleProfileUpdated);
   }, []);
 
   const handleLogout = () => {

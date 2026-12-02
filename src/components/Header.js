@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { getStoredUser, getActiveRole } from '../services/authService';
+import { getBaseUrl } from '../services/apiConfig';
+import VendorAccountMenu from './vendor/VendorAccountMenu';
 import LogoutIcon from '@mui/icons-material/Logout';
 
 
@@ -7,6 +9,13 @@ const Header = ({
   setIsSidebarOpen,
   userEmail = 'ie@sarthi.com'
 }) => {
+  const [, setSyncTick] = useState(0);
+  useEffect(() => {
+    const onUpdated = () => setSyncTick(tick => tick + 1);
+    window.addEventListener('sarthi:vendor-profile-updated', onUpdated);
+    return () => window.removeEventListener('sarthi:vendor-profile-updated', onUpdated);
+  }, []);
+
   const user = getStoredUser();
   const activeRole = getActiveRole();
 
@@ -18,10 +27,18 @@ const Header = ({
   const checkIsVendorRole = (role) => typeof role === 'string' && role.toLowerCase().includes('vendor');
   const isVendor = checkIsVendorRole(activeRole) || (user?.roleName && (Array.isArray(user.roleName) ? user.roleName.some(checkIsVendorRole) : checkIsVendorRole(user.roleName)));
 
+  const fallbackRole = Array.isArray(user?.roleName)
+    ? user.roleName.find(checkIsVendorRole)
+    : (typeof user?.roleName === 'string' ? user.roleName.split(',').map(r => r.trim()).find(checkIsVendorRole) : '');
+  const effectiveRole = activeRole || fallbackRole;
+  const resolvedVendorType = effectiveRole === 'Sleeper Vendor'
+    ? 'sleeper'
+    : (effectiveRole === 'Rail Vendor' || effectiveRole === 'Railpad Vendor' ? 'railpad' : 'erc');
+
   let displayName = 'Inspection Engineer';
-  let displayRole = activeRole || 'Inspection Engineer';
+  let displayRole = effectiveRole || 'Inspection Engineer';
   if (isVendor) {
-    displayRole = activeRole === 'Vendor' ? 'ERC Vendor' : (activeRole === 'Rail Vendor' ? 'Railpad Vendor' : (activeRole || 'Vendor'));
+    displayRole = effectiveRole === 'Vendor' ? 'ERC Vendor' : (effectiveRole === 'Rail Vendor' ? 'Railpad Vendor' : (effectiveRole || 'Vendor'));
     if (user?.vendorName) {
       displayName = user.vendorName;
     } else {
@@ -30,9 +47,9 @@ const Header = ({
   }
 
   const displayEmail = isVendor ? (user?.userName || userEmail) : userEmail;
-  const avatarText = isVendor ? (user?.vendorName ? user.vendorName.substring(0, 2).toUpperCase() : 'V') : 'IE';
-  const isSleeperOrRailpad = activeRole === 'Sleeper Vendor' || activeRole === 'Rail Vendor';
+  const isSleeperOrRailpad = effectiveRole === 'Sleeper Vendor' || effectiveRole === 'Rail Vendor' || effectiveRole === 'Railpad Vendor';
   const idLabel = isSleeperOrRailpad ? 'Plant ID' : 'ID';
+  const vendorCode = user?.vendorCode || user?.userName || displayEmail;
 
 
   return (
@@ -62,27 +79,38 @@ const Header = ({
 
 
         {/* User */}
-        <div className="user-info">
-          <div className="user-avatar" style={{ background: '#0f172a', boxShadow: 'none' }}>{avatarText}</div>
-          <div className="user-meta">
-            <div className="user-role" title={displayName}>
-              {displayName}
+        {isVendor ? (
+          <VendorAccountMenu
+            apiBaseUrl={getBaseUrl()}
+            vendorType={resolvedVendorType}
+            vendorName={user?.vendorName || displayName}
+            vendorCode={vendorCode}
+            roleLabel={displayRole}
+            idLabel={idLabel}
+            onLogout={handleLogout}
+          />
+        ) : (
+          <div className="user-info">
+            <div className="user-avatar" style={{ background: '#0f172a', boxShadow: 'none' }}>IE</div>
+            <div className="user-meta">
+              <div className="user-role" title={displayName}>{displayName}</div>
+              <div className="user-email">IE • ID: {displayEmail}</div>
             </div>
-            <div className="user-email">{isVendor ? `${displayRole} • ${idLabel}: ${displayEmail}` : `IE • ID: ${displayEmail}`}</div>
           </div>
-        </div>
+        )}
 
-        {/* Separator */}
-        <div style={{ width: '1px', height: '32px', backgroundColor: '#e2e8f0', margin: '0 4px' }}></div>
-
-        {/* Logout */}
-        <button
-          className="btn btn-sm btn-outline logout-btn"
-          onClick={handleLogout}
-          style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
-        >
-          <LogoutIcon style={{ fontSize: '18px', color: '#475569' }} /> Logout
-        </button>
+        {!isVendor && (
+          <>
+            <div style={{ width: '1px', height: '32px', backgroundColor: '#e2e8f0', margin: '0 4px' }}></div>
+            <button
+              className="btn btn-sm btn-outline logout-btn"
+              onClick={handleLogout}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <LogoutIcon style={{ fontSize: '18px', color: '#475569' }} /> Logout
+            </button>
+          </>
+        )}
 
         <button
           className="icon-btn"
