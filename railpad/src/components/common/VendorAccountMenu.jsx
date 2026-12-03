@@ -1,10 +1,101 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 const colors = { ink: '#172033', muted: '#64748b', border: '#dbe5f1', blue: '#2563eb', pale: '#f5f8fc', red: '#b42318' };
 const buttonBase = { border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer' };
 const labelStyle = { display: 'grid', gap: 6, color: colors.ink, fontSize: 13, fontWeight: 600 };
 const inputStyle = { boxSizing: 'border-box', width: '100%', border: `1px solid ${colors.border}`, borderRadius: 8, padding: '10px 12px', font: 'inherit' };
+
+// Same rules as the backend (UserProfileServiceImpl.validatePasswordChange)
+const PASSWORD_RULES = [
+  { label: 'At least 8 characters', test: p => p.length >= 8 },
+  { label: 'One uppercase letter (A-Z)', test: p => /[A-Z]/.test(p) },
+  { label: 'One lowercase letter (a-z)', test: p => /[a-z]/.test(p) },
+  { label: 'One number (0-9)', test: p => /\d/.test(p) },
+  { label: 'One special character (@ $ ! % * ? &)', test: p => /[@$!%*?&]/.test(p) },
+  { label: 'Only letters, numbers and @ $ ! % * ? &', test: p => p.length > 0 && /^[A-Za-z\d@$!%*?&]+$/.test(p) }
+];
+
+/** Password input with an eye toggle and a focus ring. */
+const EyeIcon = ({ off }) => (
+  <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" />
+    {off && <path d="M3 3l18 18" />}
+  </svg>
+);
+const PasswordField = ({ label, name, value, onChange, autoComplete, invalid, hint }) => {
+  const [show, setShow] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const ring = invalid ? colors.red : focus ? colors.blue : colors.border;
+  return (
+    <label style={{ ...labelStyle, gap: 6 }}>
+      <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+        {label}{hint}
+      </span>
+      <span style={{ position: 'relative', display: 'block' }}>
+        <input required type={show ? 'text' : 'password'} autoComplete={autoComplete} name={name} value={value} onChange={onChange}
+          onFocus={() => setFocus(true)} onBlur={() => setFocus(false)} aria-invalid={invalid || undefined}
+          style={{ ...inputStyle, height: 44, padding: '0 46px 0 14px', borderRadius: 10, borderColor: ring, outline: 'none',
+            boxShadow: focus ? `0 0 0 3px ${invalid ? 'rgba(180,35,24,.12)' : 'rgba(37,99,235,.12)'}` : 'none', transition: 'box-shadow .15s, border-color .15s', fontWeight: 400 }} />
+        <button type="button" onClick={() => setShow(v => !v)} aria-label={show ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`} aria-pressed={show}
+          style={{ position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', width: 36, height: 36, display: 'grid', placeItems: 'center', border: 0, borderRadius: 8, background: 'transparent', color: show ? colors.blue : colors.muted, cursor: 'pointer' }}>
+          <EyeIcon off={show} />
+        </button>
+      </span>
+    </label>
+  );
+};
+
+/** Strength bar + rule checklist for the new password. */
+const STRENGTH = [
+  { label: 'Too weak', color: '#dc2626' }, { label: 'Weak', color: '#ea580c' }, { label: 'Fair', color: '#ca8a04' },
+  { label: 'Good', color: '#65a30d' }, { label: 'Strong', color: '#16a34a' }
+];
+const PasswordRules = ({ checks, empty, sameAsCurrent }) => {
+  const met = checks.filter(c => c.ok).length;
+  const level = empty ? null : STRENGTH[Math.min(STRENGTH.length - 1, Math.max(0, Math.round((met / checks.length) * (STRENGTH.length - 1))))];
+  return (
+    <div style={{ display: 'grid', gap: 10, marginTop: -2 }}>
+      <div aria-hidden="true" style={{ display: 'grid', gridTemplateColumns: `repeat(${checks.length}, 1fr)`, gap: 4 }}>
+        {checks.map((c, i) => <span key={c.label} style={{ height: 4, borderRadius: 4, background: !empty && i < met ? level.color : '#e2e8f0', transition: 'background .2s' }} />)}
+      </div>
+      <ul aria-label="Password requirements" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '6px 16px', fontSize: 12.5 }}>
+        {checks.map(c => (
+          <li key={c.label} style={{ display: 'flex', alignItems: 'center', gap: 8, color: c.ok ? '#15803d' : colors.muted, transition: 'color .2s' }}>
+            <span aria-hidden="true" style={{ width: 16, height: 16, flex: '0 0 16px', borderRadius: '50%', display: 'grid', placeItems: 'center',
+              background: c.ok ? '#dcfce7' : 'transparent', border: `1.5px solid ${c.ok ? '#16a34a' : '#cbd5e1'}`, transition: 'all .2s' }}>
+              {c.ok && <svg width="9" height="9" viewBox="0 0 12 12" fill="none" stroke="#16a34a" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5l2.5 2.5 4.5-5" /></svg>}
+            </span>
+            <span>{c.label}<span style={{ position: 'absolute', left: -9999 }}>{c.ok ? ' (met)' : ' (not met)'}</span></span>
+          </li>
+        ))}
+      </ul>
+      {level && <span style={{ fontSize: 12, fontWeight: 600, color: level.color }}>Strength: {level.label}</span>}
+      {sameAsCurrent && <span role="alert" style={{ fontSize: 12, color: colors.red }}>New password must be different from the current password.</span>}
+    </div>
+  );
+};
+/* Account menu (same in the ERC, Sleeper and Rail Pad vendor apps) */
+const MENU_ICONS = {
+  profile: <><circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" /></>,
+  password: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  logout: <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></>
+};
+const MenuIcon = ({ name }) => (
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{MENU_ICONS[name]}</svg>
+);
+const MenuAvatar = ({ name, size }) => (
+  <span aria-hidden="true" style={{ width: size, height: size, flex: `0 0 ${size}px`, borderRadius: 10, display: 'grid', placeItems: 'center', background: '#e6f2f0', color: '#0f766e', fontSize: size > 38 ? 16 : 14, fontWeight: 600 }}>{String(name || '?').slice(0, 1).toUpperCase()}</span>
+);
+const MenuItem = ({ icon, label, onClick, danger }) => {
+  const [hover, setHover] = useState(false);
+  return (
+    <button type="button" role="menuitem" onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} onFocus={() => setHover(true)} onBlur={() => setHover(false)}
+      style={{ ...buttonBase, width: '100%', minHeight: 40, padding: '0 10px', display: 'flex', alignItems: 'center', gap: 10, borderRadius: 8, textAlign: 'left', fontSize: 14, color: danger ? colors.red : colors.ink, background: hover ? (danger ? '#fef3f2' : '#f1f5f9') : 'transparent' }}>
+      <span style={{ display: 'inline-flex', color: danger ? colors.red : colors.muted }}><MenuIcon name={icon} /></span>{label}
+    </button>
+  );
+};
 
 const getAuthToken = () => sessionStorage.getItem('token') || sessionStorage.getItem('authToken') || localStorage.getItem('authToken') || localStorage.getItem('token') || localStorage.getItem('railpad_token') || localStorage.getItem('sleeper_token');
 
@@ -69,6 +160,16 @@ const renderFieldGrid = rows => (
 
 const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, vendorCode, roleLabel, idLabel = 'ID', plantLabel, onLogout, onProfileSync }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  useEffect(() => {
+    if (!menuOpen) return undefined;
+    const close = event => {
+      if (event.type === 'keydown' ? event.key === 'Escape' : !menuRef.current?.contains(event.target)) setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    document.addEventListener('keydown', close);
+    return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', close); };
+  }, [menuOpen]);
   const [view, setView] = useState('');
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -77,7 +178,7 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
   const [busy, setBusy] = useState(false);
   const [transactionId, setTransactionId] = useState('');
   const [otpSent, setOtpSent] = useState(false);
-  const [form, setForm] = useState({ currentPassword: '', newPassword: '', otp: '' });
+  const [form, setForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '', otp: '' });
   const [profileAction, setProfileAction] = useState('');
   const [registrationDetails, setRegistrationDetails] = useState(null);
   const [registrationRoleName, setRegistrationRoleName] = useState('');
@@ -147,12 +248,17 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
     };
   }, [view]);
 
-  const openView = next => { setMenuOpen(false); setView(next); setLoading(true); setError(''); setNotice(''); setOtpSent(false); setTransactionId(''); setForm({ currentPassword: '', newPassword: '', otp: '' }); setProfileAction(''); };
+  const openView = next => { setMenuOpen(false); setView(next); setLoading(true); setError(''); setNotice(''); setOtpSent(false); setTransactionId(''); setForm({ currentPassword: '', newPassword: '', confirmPassword: '', otp: '' }); setProfileAction(''); };
   const updateForm = event => setForm(current => ({ ...current, [event.target.name]: event.target.value }));
+  const passwordChecks = PASSWORD_RULES.map(rule => ({ label: rule.label, ok: rule.test(form.newPassword) }));
+  const passwordStrong = passwordChecks.every(c => c.ok);
+  const passwordsMatch = form.confirmPassword.length > 0 && form.newPassword === form.confirmPassword;
+  const sameAsCurrent = form.newPassword.length > 0 && form.newPassword === form.currentPassword;
+  const canRequestOtp = form.currentPassword.length > 0 && passwordStrong && passwordsMatch && !sameAsCurrent;
   const requestOtp = async event => {
     event.preventDefault(); setError(''); setNotice(''); setBusy(true);
     try {
-      const result = await request('/change-password/request-otp', 'POST', { currentPassword: form.currentPassword, newPassword: form.newPassword });
+      const result = await request('/change-password/request-otp', 'POST', { currentPassword: form.currentPassword, newPassword: form.newPassword, confirmPassword: form.confirmPassword });
       if (!result?.transactionId) throw new Error('The server did not return an OTP request. Please try again.');
       setTransactionId(result.transactionId); setOtpSent(true); setNotice(registeredMobile ? result.noticeMessage || 'OTP sent to your registered mobile.' : '');
     } catch (err) { setError(err.message || 'Unable to request OTP.'); } finally { setBusy(false); }
@@ -160,8 +266,8 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
   const changePassword = async event => {
     event.preventDefault(); setError(''); setNotice(''); setBusy(true);
     try {
-      await request('/change-password', 'POST', { currentPassword: form.currentPassword, newPassword: form.newPassword, transactionId, otp: form.otp });
-      setNotice('Password updated successfully.'); setOtpSent(false); setTransactionId(''); setForm({ currentPassword: '', newPassword: '', otp: '' });
+      await request('/change-password', 'POST', { currentPassword: form.currentPassword, newPassword: form.newPassword, confirmPassword: form.confirmPassword, transactionId, otp: form.otp });
+      setNotice('Password updated successfully.'); setOtpSent(false); setTransactionId(''); setForm({ currentPassword: '', newPassword: '', confirmPassword: '', otp: '' });
     } catch (err) { setError(err.message || 'Unable to change password.'); } finally { setBusy(false); }
   };
   const startProfileEdit = async () => {
@@ -282,16 +388,30 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
     ['Discipline', profile?.discipline],
     ['Employment type', profile?.employmentType]
   ];
-  return <div style={{ position: 'relative' }}>
-    <button type="button" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen(open => !open)} style={{ ...buttonBase, display: 'flex', alignItems: 'center', gap: 10, padding: 6, textAlign: 'left', color: colors.ink }}>
-      <span style={{ width: 42, height: 42, flex: '0 0 42px', borderRadius: '50%', display: 'grid', placeItems: 'center', background: colors.ink, color: '#fff', fontWeight: 700 }}>{name.slice(0, 1).toUpperCase()}</span>
-      <span style={{ minWidth: 0, display: 'grid', gap: 3 }}><strong style={{ fontSize: 14, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</strong><small style={{ color: colors.muted, fontSize: 12 }}>{livePlantLabel ? `${livePlantLabel} · ` : ''}{roleLabel} · {idLabel}: {code}</small></span>
-      <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke={colors.muted} strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
+  const menuMeta = `${livePlantLabel ? `${livePlantLabel} · ` : ''}${roleLabel} · ${idLabel}: ${code}`;
+  return <div ref={menuRef} style={{ position: 'relative' }}>
+    <button type="button" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen(open => !open)}
+      style={{ ...buttonBase, display: 'flex', alignItems: 'center', gap: 10, padding: '6px 10px 6px 6px', borderRadius: 12, border: `1px solid ${menuOpen ? colors.border : 'transparent'}`, background: menuOpen ? colors.pale : 'transparent', textAlign: 'left', color: colors.ink }}>
+      <MenuAvatar name={name} size={36} />
+      <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+        <strong style={{ fontSize: 14, fontWeight: 600, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</strong>
+        <small style={{ color: colors.muted, fontSize: 12, maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{menuMeta}</small>
+      </span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={colors.muted} strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ flex: '0 0 16px', transform: menuOpen ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}><path d="m6 9 6 6 6-6" /></svg>
     </button>
-    {menuOpen && <div role="menu" style={{ position: 'absolute', zIndex: 30, right: 0, top: 'calc(100% + 6px)', width: 270, padding: 10, border: `1px solid ${colors.border}`, borderRadius: 12, background: '#fff', boxShadow: '0 14px 34px rgba(15,23,42,.18)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 6px 12px', borderBottom: `1px solid ${colors.border}` }}><span style={{ width: 40, height: 40, borderRadius: '50%', display: 'grid', placeItems: 'center', background: colors.ink, color: '#fff', fontWeight: 700 }}>{name.slice(0, 1).toUpperCase()}</span><span style={{ minWidth: 0 }}><strong style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 14 }}>{name}</strong><small style={{ color: colors.muted }}>{livePlantLabel ? `${livePlantLabel} · ` : ''}{roleLabel} · {idLabel}: {code}</small></span></div>
-      {[['profile', 'View Profile'], ['password', 'Change Password']].map(([key, label]) => <button key={key} type="button" role="menuitem" onClick={() => openView(key)} style={{ ...buttonBase, width: '100%', padding: '12px 8px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', borderBottom: `1px solid ${colors.border}`, color: colors.ink }}><span aria-hidden="true" style={{ color: '#0f766e', width: 20 }}>{key === 'profile' ? '◉' : '▣'}</span>{label}<span style={{ marginLeft: 'auto', color: '#94a3b8' }}>›</span></button>)}
-      <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onLogout?.(); }} style={{ ...buttonBase, width: '100%', padding: '12px 8px', display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left', color: colors.red }}><span aria-hidden="true" style={{ width: 20 }}>⇥</span>Logout<span style={{ marginLeft: 'auto', color: '#94a3b8' }}>›</span></button>
+    {menuOpen && <div role="menu" style={{ position: 'absolute', zIndex: 30, right: 0, top: 'calc(100% + 8px)', width: 'min(288px, calc(100vw - 24px))', boxSizing: 'border-box', padding: 6, border: `1px solid ${colors.border}`, borderRadius: 12, background: '#fff', boxShadow: '0 12px 32px rgba(15,23,42,.12)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 10px 12px' }}>
+        <MenuAvatar name={name} size={40} />
+        <span style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+          <strong title={name} style={{ fontSize: 14, fontWeight: 600, color: colors.ink, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</strong>
+          <small style={{ fontSize: 12, color: colors.muted, overflowWrap: 'anywhere' }}>{menuMeta}</small>
+        </span>
+      </div>
+      <div style={{ height: 1, margin: '0 4px 6px', background: colors.border }} />
+      <MenuItem icon="profile" label="View profile" onClick={() => openView('profile')} />
+      <MenuItem icon="password" label="Change password" onClick={() => openView('password')} />
+      <div style={{ height: 1, margin: '6px 4px', background: colors.border }} />
+      <MenuItem icon="logout" label="Log out" danger onClick={() => { setMenuOpen(false); onLogout?.(); }} />
     </div>}
     {view && createPortal(<div onMouseDown={event => { if (event.target === event.currentTarget) setView(''); }} style={{ position: 'fixed', inset: 0, zIndex: 1000, display: 'grid', placeItems: 'center', padding: 16, background: 'rgba(15,23,42,.5)' }}>
       <section role="dialog" aria-modal="true" aria-labelledby="vendor-profile-heading" style={{ boxSizing: 'border-box', width: profileAction === 'view' ? 'min(720px, calc(100vw - 32px))' : 'min(900px, calc(100vw - 32px))', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', padding: profileAction === 'view' ? 22 : 24, borderRadius: 18, background: '#fff', boxShadow: '0 24px 70px rgba(15,23,42,.24)' }}>
@@ -411,9 +531,13 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
         </>}
         {view === 'password' && !loading && <form onSubmit={otpSent ? changePassword : requestOtp}>
           <p style={{ color: colors.muted, fontSize: 13 }}>{!otpSent ? 'Enter your current password and choose a new password.' : !registeredMobile ? 'No mobile number is registered. Enter default OTP 123456.' : notice.toLowerCase().includes('temporarily unavailable') ? 'SMS is temporarily unavailable. Enter default OTP 123456.' : 'Enter the OTP sent to your registered mobile.'}</p>
-          <div style={{ display: 'grid', gap: 12 }}>{!otpSent && <><label style={labelStyle}>Current password<input required type="password" autoComplete="current-password" name="currentPassword" value={form.currentPassword} onChange={updateForm} style={inputStyle} /></label><label style={labelStyle}>New password<input required type="password" autoComplete="new-password" name="newPassword" value={form.newPassword} onChange={updateForm} style={inputStyle} /></label></>}{otpSent && <label style={labelStyle}>OTP<input required inputMode="numeric" autoComplete="one-time-code" name="otp" value={form.otp} onChange={updateForm} placeholder={!registeredMobile || notice.toLowerCase().includes('temporarily unavailable') ? '123456' : ''} style={inputStyle} /></label>}</div>
+          <div style={{ display: 'grid', gap: 12 }}>{!otpSent && <><PasswordField label="Current password" name="currentPassword" autoComplete="current-password" value={form.currentPassword} onChange={updateForm} />
+            <PasswordField label="New password" name="newPassword" autoComplete="new-password" value={form.newPassword} onChange={updateForm} invalid={form.newPassword.length > 0 && (!passwordStrong || sameAsCurrent)} />
+            <PasswordRules checks={passwordChecks} empty={!form.newPassword} sameAsCurrent={sameAsCurrent} />
+            <PasswordField label="Confirm new password" name="confirmPassword" autoComplete="new-password" value={form.confirmPassword} onChange={updateForm} invalid={form.confirmPassword.length > 0 && !passwordsMatch} />
+            {form.confirmPassword.length > 0 && <span role={passwordsMatch ? 'status' : 'alert'} style={{ fontSize: 12, marginTop: -4, color: passwordsMatch ? '#15803d' : colors.red }}>{passwordsMatch ? '✓ Passwords match' : 'Passwords do not match'}</span>}</>}{otpSent && <label style={labelStyle}>OTP<input required inputMode="numeric" autoComplete="one-time-code" name="otp" value={form.otp} onChange={updateForm} placeholder={!registeredMobile || notice.toLowerCase().includes('temporarily unavailable') ? '123456' : ''} style={inputStyle} /></label>}</div>
           {notice && <p role="status" style={{ color: '#15803d', fontSize: 13 }}>{notice}</p>}{error && <p role="alert" style={{ color: colors.red, fontSize: 13 }}>{error}</p>}
-          <button type="submit" disabled={busy} style={{ marginTop: 16, padding: '11px 16px', border: 0, borderRadius: 9, background: colors.blue, color: '#fff', font: 'inherit', fontWeight: 700, cursor: 'pointer' }}>{busy ? 'Please wait…' : otpSent ? 'Verify OTP & Change Password' : 'Send OTP'}</button>
+          <button type="submit" disabled={busy || (!otpSent && !canRequestOtp)} style={{ marginTop: 20, width: '100%', height: 46, padding: '0 16px', border: 0, borderRadius: 10, boxShadow: busy || (!otpSent && !canRequestOtp) ? 'none' : '0 1px 2px rgba(37,99,235,.25)', background: colors.blue, color: '#fff', font: 'inherit', fontWeight: 700, cursor: busy || (!otpSent && !canRequestOtp) ? 'not-allowed' : 'pointer', opacity: busy || (!otpSent && !canRequestOtp) ? 0.6 : 1, minHeight: 44 }}>{busy ? 'Please wait…' : otpSent ? 'Verify OTP & Change Password' : 'Send OTP'}</button>
         </form>}
       </section>
     </div>, document.body)}
