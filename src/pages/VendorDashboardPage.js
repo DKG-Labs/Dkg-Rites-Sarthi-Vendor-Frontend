@@ -383,7 +383,8 @@ const VendorDashboardPage = ({ onBack }) => {
         // Backend returns VendorPoHeaderResponseDto with: poNo, poDate, poDes, qty, unit, poItem[]
         const transformedData = response.data.map((item, index) => ({
           id: index + 1, // Generate ID since backend doesn't return it
-          po_no: item.poNoWithPrefix || item.poNo || '',
+          po_no: item.poNo || '', // real PO no – used for raising calls and all lookups
+          po_no_display: item.poNoWithPrefix || item.poNo || '', // railway-prefixed, display only
           po_date: item.poDate || '',
           description: item.poDes || '',
           zone_name: item.rlyShortName || item.rly_short_name || item.rlyCd || 'N/A',
@@ -3740,9 +3741,9 @@ const VendorDashboardPage = ({ onBack }) => {
               font: 'inherit', textAlign: 'left', fontWeight: '600'
             }}
           >
-            {value}
+            {po.po_no_display || value}
           </button>
-        ) : value;
+        ) : (po.po_no_display || value);
         return (
           <div>
             <div>{poNumber}</div>
