@@ -1,36 +1,55 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
+import { Menu } from 'lucide-react';
 import Sidebar from './Sidebar';
 import PlantSelectionModal from '../common/PlantSelectionModal';
 import { BASE_URL } from '../../services/api';
 import VendorAccountMenu from '../common/VendorAccountMenu';
 import logo from '../../assets/sarthi-logo.png';
+import '../../styles/vendorShell.css';
 
-const MainLayout = ({ children, activeItem, onItemClick, onLogout }) => {
+const MainLayout = ({ children, sections = [], activeItem, onItemClick, onLogout }) => {
     const location = useLocation();
     const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-    const [isSidebarPinned, setIsSidebarPinned] = useState(false);
-    const [isSidebarHovered, setIsSidebarHovered] = useState(false);
+    const [isCollapsed, setIsCollapsed] = useState(() => {
+        try {
+            return localStorage.getItem('sleeper_sidebar_collapsed') === 'true';
+        } catch {
+            return false;
+        }
+    });
 
     const [vendorCode, setVendorCode] = useState(() => sessionStorage.getItem('vendorCode'));
-    const [userId, setUserId] = useState(() => sessionStorage.getItem('userId'));
+    const [, setUserId] = useState(() => sessionStorage.getItem('userId'));
     const [vendorName, setVendorName] = useState(() => localStorage.getItem('vendorName') || 'Sleeper Vendor');
     const [selectedPlant, setSelectedPlant] = useState(() => {
         const saved = localStorage.getItem('selectedPlant');
         return saved ? JSON.parse(saved) : null;
     });
 
+    const toggleCollapse = () => {
+        setIsCollapsed((prev) => {
+            const next = !prev;
+            try {
+                localStorage.setItem('sleeper_sidebar_collapsed', String(next));
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    };
+
     useEffect(() => {
         const params = new URLSearchParams(location.search || window.location.search);
         const code = params.get('vendorCode');
-        
+
         // Only trigger silent login if:
         // 1. There's a code in the URL
         // 2. AND it's different from the already logged-in vendorCode
         if (code && code !== sessionStorage.getItem('vendorCode')) {
             setVendorCode(code);
             sessionStorage.setItem('vendorCode', code);
-            
+
             fetch(`${BASE_URL}/auth/loginBasedOnType`, {
                 method: 'POST',
                 headers: {
@@ -61,7 +80,7 @@ const MainLayout = ({ children, activeItem, onItemClick, onLogout }) => {
                         setVendorName(data.responseData.vendorName);
                         localStorage.setItem('vendorName', data.responseData.vendorName);
                     }
-                    
+
                     // Clean up URL parameters after successful silent login to prevent re-triggering
                     const newSearchParams = new URLSearchParams(window.location.search);
                     newSearchParams.delete('vendorCode');
@@ -69,7 +88,7 @@ const MainLayout = ({ children, activeItem, onItemClick, onLogout }) => {
                     window.history.replaceState({}, '', newPath);
                 }
             })
-            .catch(err => console.error("API error fetching user:", err));
+            .catch(err => console.error('API error fetching user:', err));
         }
     }, [location]);
 
@@ -100,78 +119,79 @@ const MainLayout = ({ children, activeItem, onItemClick, onLogout }) => {
         return () => window.removeEventListener('sarthi:vendor-profile-updated', handleProfileUpdated);
     }, []);
 
+    const plantLabel = selectedPlant ? selectedPlant.plantName || selectedPlant.plantId : '';
+    const footerSubtitle = selectedPlant?.plantId
+        ? `Plant ID: ${selectedPlant.plantId}`
+        : vendorCode
+        ? `Vendor ID: ${vendorCode}`
+        : 'SARTHI Sleeper Portal';
+
     return (
-        <div className="main-layout-root">
+        <div className="vshell-root">
             {/* Plant Selection Modal */}
             {vendorCode && !selectedPlant && (
-                <PlantSelectionModal 
-                    vendorCode={vendorCode} 
-                    onSelect={handlePlantSelect} 
+                <PlantSelectionModal
+                    vendorCode={vendorCode}
+                    onSelect={handlePlantSelect}
                     onLogout={onLogout}
                 />
             )}
 
             {isMobileMenuOpen && (
                 <div
-                    className="sidebar-overlay"
+                    className="vshell-overlay"
                     onClick={() => setIsMobileMenuOpen(false)}
+                    aria-hidden="true"
                 />
             )}
 
             <Sidebar
+                sections={sections}
                 activeItem={activeItem}
                 onItemClick={(item) => {
                     onItemClick(item);
                     setIsMobileMenuOpen(false);
                 }}
                 isOpen={isMobileMenuOpen}
-                expanded={isSidebarPinned || isSidebarHovered}
-                onMouseEnter={() => setIsSidebarHovered(true)}
-                onMouseLeave={() => setIsSidebarHovered(false)}
-                onClick={() => setIsSidebarPinned(!isSidebarPinned)}
+                isCollapsed={isCollapsed}
+                onToggleCollapse={toggleCollapse}
+                onCloseMobile={() => setIsMobileMenuOpen(false)}
+                portalBadge="SL"
+                portalName="Sleeper Vendor"
+                footerTitle={vendorName}
+                footerSubtitle={footerSubtitle}
             />
 
-            <div className="main-content-wrapper">
-                <header className="main-header">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div className="vshell-main">
+                <header className="vshell-header">
+                    <div className="vshell-header-left">
                         <button
-                            className="mobile-menu-btn"
+                            type="button"
+                            className="vshell-mobile-menu-btn"
                             onClick={() => setIsMobileMenuOpen(true)}
                             aria-label="Open menu"
-                            style={{ background: '#f5f5f5', border: 'none', borderRadius: '4px', padding: '8px', display: 'flex' }}
                         >
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <line x1="3" y1="12" x2="21" y2="12"></line>
-                                <line x1="3" y1="6" x2="21" y2="6"></line>
-                                <line x1="3" y1="18" x2="21" y2="18"></line>
-                            </svg>
+                            <Menu size={19} />
                         </button>
-                        <img 
-                            src={logo} 
-                            alt="Sarthi Logo" 
-                            style={{ 
-                                height: '42px', 
-                                width: 'auto', 
-                                objectFit: 'contain',
-                                marginLeft: '8px'
-                            }} 
-                        />
-                        <div style={{ display: 'flex', flexDirection: 'column', lineHeight: '1.2' }}>
-                            <span style={{ 
-                                fontSize: 'var(--fs-lg)', 
-                                fontWeight: '800', 
-                                color: '#131d26',
-                                letterSpacing: '0.5px'
-                            }}>SARTHI</span>
-                            <span style={{ 
-                                fontSize: '10px', 
-                                color: '#667685',
-                                fontWeight: '500'
-                            }}>System for Automated Review, Tracking & Holistic Inspection</span>
+
+                        <div className="vshell-brand">
+                            <img
+                                src={logo}
+                                alt="Sarthi Logo"
+                                className="vshell-brand-logo"
+                            />
+                            <div className="vshell-brand-text">
+                                <div className="vshell-brand-title-row">
+                                    <span className="vshell-brand-title">SARTHI</span>
+                                </div>
+                                <span className="vshell-brand-subtitle">
+                                    System for Automated Review, Tracking &amp; Holistic Inspection
+                                </span>
+                            </div>
                         </div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                    <div className="vshell-header-right">
                         <VendorAccountMenu
                             apiBaseUrl={BASE_URL}
                             vendorType="sleeper"
@@ -179,17 +199,17 @@ const MainLayout = ({ children, activeItem, onItemClick, onLogout }) => {
                             vendorCode={vendorCode}
                             roleLabel="Sleeper Vendor"
                             idLabel={selectedPlant ? 'Plant ID' : 'ID'}
-                            plantLabel={selectedPlant ? selectedPlant.plantName || selectedPlant.plantId : ''}
+                            plantLabel={plantLabel}
                             onLogout={onLogout}
                         />
                     </div>
                 </header>
 
-                <main className="main-content">
+                <main className="vshell-content">
                     {children}
                 </main>
             </div>
-        </div >
+        </div>
     );
 };
 
