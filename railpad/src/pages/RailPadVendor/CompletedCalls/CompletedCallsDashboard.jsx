@@ -14,7 +14,10 @@ import {
     downloadAllCallDocuments
 } from '../../../utils/generateDocumentPDFs';
 import { generateRailpadAnnexurePDF } from '../../../utils/generateAnnexurePDF';
+import { getRailpadAuthToken } from '../../../utils/railpadAnnexureGenerator';
+import { API_BASE_URL } from '../../../services/config';
 import { downloadMergedIcAndCorrectionSlip } from '../../../services/correctionSlipService';
+import RailpadCompletedCallDetailsView from '../../../components/RailpadCompletedCallDetailsView';
 
 const getCallStatusInfo = (statusStr, actionStr) => {
     const rawStatus = String(statusStr || '').toUpperCase().trim();
@@ -254,6 +257,9 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
     const [selectedCall, setSelectedCall] = useState(null);
     const [transitionHistory, setTransitionHistory] = useState([]);
     const [isActionsModalOpen, setIsActionsModalOpen] = useState(false);
+    const [showCallDetails, setShowCallDetails] = useState(false);
+    const [callDetailsData, setCallDetailsData] = useState(null);
+    const [loadingCallDetails, setLoadingCallDetails] = useState(false);
     const [downloadingDoc, setDownloadingDoc] = useState(null);
     const [toast, setToast] = useState(null);
     const [annexureNotification, setAnnexureNotification] = useState(null);
@@ -351,6 +357,8 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
         setSelectedCall(call);
         setTransitionHistory([]);
         setAnnexureNotification(null);
+        setShowCallDetails(false);
+        setCallDetailsData(null);
         setIsActionsModalOpen(true);
 
         try {
@@ -371,16 +379,48 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
         }
     };
 
+    const handleOpenCallDetails = async (call) => {
+        const callNo = call?.callNo || call?.call_no || call?.requestId || '';
+        setShowCallDetails(true);
+        if (!callNo) return;
+        setLoadingCallDetails(true);
+        try {
+            const token = getRailpadAuthToken();
+            const headers = { 'Accept': 'application/json', ...(token ? { 'Authorization': `Bearer ${token}` } : {}) };
+            const fetchSafe = async (url) => {
+                try {
+                    const r = await fetch(url, { headers });
+                    if (!r.ok) return null;
+                    const j = await r.json();
+                    return j?.responseData ?? j?.data ?? j;
+                } catch {
+                    return null;
+                }
+            };
+            const encoded = encodeURIComponent(callNo);
+            const isProcess = callNo.toUpperCase().startsWith('RPP-') || String(call?.callType || '').toUpperCase() === 'PROCESS';
+            const [callRecord, processCallDetails, processInspect] = await Promise.all([
+                fetchSafe(`${API_BASE_URL}/rail-inspection-call/callNo/${encoded}`),
+                isProcess ? fetchSafe(`${API_BASE_URL}/rail-inspection-call/process/${encoded}`) : Promise.resolve(null),
+                isProcess ? fetchSafe(`${API_BASE_URL}/rail-inspection-call/process/inspect/${encoded}`) : Promise.resolve(null),
+            ]);
+            setCallDetailsData({ callRecord, processCallDetails, processInspect });
+        } finally {
+            setLoadingCallDetails(false);
+        }
+    };
+
     // ── Document Handlers ──
     const handleDownloadPo = async (call) => {
         try {
             setDownloadingDoc('po');
+            setAnnexureNotification(null);
             showToast('info', `Preparing PO document for PO No: ${call.poNo}...`);
             await generateRailpadPoPDF(call, true);
             showToast('success', `Purchase Order PDF downloaded successfully!`);
         } catch (err) {
             console.error("Error downloading PO PDF:", err);
-            showToast('error', "Failed to download PO document.");
+            setAnnexureNotification({ type: 'warning', message: "Failed to download PO document." });
         } finally {
             setDownloadingDoc(null);
         }
@@ -389,12 +429,13 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
     const handleDownloadCallLetter = async (call) => {
         try {
             setDownloadingDoc('call_letter');
+            setAnnexureNotification(null);
             showToast('info', `Generating official Call Letter PDF for ${call.callNo}...`);
             await generateRailpadCallLetterPDF(call, true);
             showToast('success', `Call Letter PDF downloaded successfully!`);
         } catch (err) {
             console.error("Error downloading Call Letter PDF:", err);
-            showToast('error', "Failed to generate Call Letter PDF.");
+            setAnnexureNotification({ type: 'warning', message: "Failed to generate Call Letter PDF." });
         } finally {
             setDownloadingDoc(null);
         }
@@ -402,21 +443,20 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
 
     const handleDownloadAnnexures = async (call) => {
         if (!checkIsSendToIbs(call)) {
-            showToast('warning', 'Annexures are only available for calls with status Send Call to IBS.');
+            setAnnexureNotification({ type: 'warning', message: 'Annexures are only available for calls with status Send Call to IBS.' });
             return;
         }
         try {
             setDownloadingDoc('annexures');
             const callNo = call?.callNo || call?.call_no || call?.requestId || '';
             setAnnexureNotification(null);
-            showToast('info', `Checking Annexure for Call No: ${callNo}...`);
+            showToast('info', `Preparing Annexures PDF for Call No: ${callNo}...`);
             await generateRailpadAnnexurePDF(call, true);
             showToast('success', `Annexures PDF downloaded successfully!`);
         } catch (err) {
             console.error("Error downloading Annexures PDF:", err);
             const fallbackCallNo = call?.callNo || call?.call_no || call?.requestId || '';
             const msg = err.message || `Annexure could not find for call no : ${fallbackCallNo}`;
-            showToast('warning', msg);
             setAnnexureNotification({ type: 'warning', message: msg });
         } finally {
             setDownloadingDoc(null);
@@ -425,18 +465,19 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
 
     const handleDownloadIC = async (call) => {
         if (!call || !checkIsSendToIbs(call)) {
-            showToast('warning', 'Inspection Certificate (IC) is only available for calls with status Send Call to IBS.');
+            setAnnexureNotification({ type: 'warning', message: 'Inspection Certificate (IC) is only available for calls with status Send Call to IBS.' });
             return;
         }
 
         try {
             setDownloadingDoc('ic');
+            setAnnexureNotification(null);
             showToast('info', `Fetching e-signed Inspection Certificate for ${call.callNo}...`);
             await generateRailpadIcPdf(call, true);
             showToast('success', `Inspection Certificate (IC) PDF downloaded successfully!`);
         } catch (err) {
             console.error("Error downloading IC PDF:", err);
-            showToast('error', "Failed to download Inspection Certificate PDF.");
+            setAnnexureNotification({ type: 'warning', message: "Failed to download Inspection Certificate PDF." });
         } finally {
             setDownloadingDoc(null);
         }
@@ -446,16 +487,16 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
         if (!call) return;
         const callNo = call?.callNo || call?.call_no || call?.requestId || '';
         if (!callNo) {
-            showToast('error', 'Call number not found.');
+            setAnnexureNotification({ type: 'warning', message: 'Call number not found.' });
             return;
         }
         try {
             setDownloadingDoc('merged_ic');
+            setAnnexureNotification(null);
             showToast('info', `Checking Correction Slips for ${callNo}...`);
             const success = await downloadMergedIcAndCorrectionSlip(callNo, {
                 onNotFound: (msg) => {
                     const displayMsg = msg || 'No correction slip has been found this call';
-                    showToast('info', displayMsg);
                     setAnnexureNotification({ type: 'warning', message: displayMsg });
                 }
             });
@@ -467,10 +508,9 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
             console.error('Error downloading merged IC & correction slips:', err);
             const msg = err.message || 'No correction slip has been found this call';
             if (msg.includes('No correction slip') || msg.includes('404')) {
-                showToast('info', 'No correction slip has been found this call');
                 setAnnexureNotification({ type: 'warning', message: 'No correction slip has been found this call' });
             } else {
-                showToast('error', msg);
+                setAnnexureNotification({ type: 'warning', message: msg });
             }
         } finally {
             setDownloadingDoc(null);
@@ -762,411 +802,246 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
             )}
 
             {/* ============ ACTIONS & DOCUMENTS POPUP MODAL ============ */}
-            {isActionsModalOpen && selectedCall && (
-                <div style={{
-                    position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-                    backgroundColor: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(6px)',
-                    zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    padding: '20px'
-                }} onClick={() => setIsActionsModalOpen(false)}>
-                    <div style={{
-                        background: '#ffffff', borderRadius: '24px', maxWidth: '820px', width: '100%',
-                        boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
-                        position: 'relative', border: '1px solid #e2e8f0', overflow: 'hidden',
-                        padding: '28px 32px'
-                    }} onClick={(e) => e.stopPropagation()}>
-                        {/* Header */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
-                            <h3 style={{ margin: 0, fontSize: '18px', fontWeight: 900, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                📋 Inspection Call Details - <span style={{ color: '#0d3b3f' }}>{selectedCall.callNo}</span>
-                            </h3>
-                            <button onClick={() => setIsActionsModalOpen(false)} style={{
-                                background: '#f1f5f9', border: 'none', borderRadius: '50%',
-                                width: '32px', height: '32px', display: 'flex', alignItems: 'center',
-                                justifyContent: 'center', cursor: 'pointer', color: '#64748b', transition: 'all 0.2s'
-                            }}>
-                                <X size={18} />
-                            </button>
-                        </div>
+            {isActionsModalOpen && selectedCall && (() => {
+                const isWithdrawnCall = `${selectedCall.status || ''} ${selectedCall.workflowStatus || ''} ${selectedCall.latestAction || selectedCall.action || ''}`.toUpperCase().includes('WITHDRAW');
+                const modalStatus = getCallStatusInfo(selectedCall.status || selectedCall.workflowStatus, selectedCall.latestAction || selectedCall.action || selectedCall.workflowAction);
+                const icNumberVal = !isWithdrawnCall
+                    ? (selectedCall.icNo || selectedCall.icNumber || selectedCall.certificateNo || (isCurrentSendToIbs && selectedCall.callNo ? `N/${selectedCall.callNo}/ARV` : '-'))
+                    : '-';
 
-                        {/* Top Info Box with Blue Left Accent Border */}
+                const ActionCard = ({ title, loading: cardLoading, icon, onClick, colors, tooltip }) => (
+                    <button
+                        type="button"
+                        onClick={onClick}
+                        title={tooltip}
+                        style={{
+                            display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px',
+                            padding: '20px 10px', background: `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`,
+                            border: `1px solid ${colors.border}`, borderRadius: '16px',
+                            cursor: cardLoading ? 'wait' : 'pointer', transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                            width: '100%', minHeight: '116px'
+                        }}
+                        onMouseEnter={(e) => {
+                            e.currentTarget.style.transform = 'translateY(-3px)';
+                            e.currentTarget.style.boxShadow = `0 10px 25px -5px ${colors.shadow1}, 0 8px 10px -6px ${colors.shadow2}`;
+                        }}
+                        onMouseLeave={(e) => {
+                            e.currentTarget.style.transform = 'translateY(0)';
+                            e.currentTarget.style.boxShadow = 'none';
+                        }}
+                    >
                         <div style={{
-                            background: '#f8fafc',
-                            border: '1px solid #e2e8f0',
-                            borderLeft: '4px solid #0284c7',
-                            borderRadius: '16px',
-                            padding: '20px 24px',
-                            marginBottom: '28px'
+                            background: 'white', padding: '10px', borderRadius: '50%',
+                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.08)', color: colors.iconColor,
+                            display: 'flex', alignItems: 'center', justifyContent: 'center'
                         }}>
-                            <div style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(3, 1fr)',
-                                gap: '20px 24px',
-                                marginBottom: '18px'
-                            }}>
-                                <div>
-                                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                                        CALL NUMBER
-                                    </div>
-                                    <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
-                                        {selectedCall.callNo}
-                                    </div>
-                                </div>
-                                <div>
-                                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                                        PO NUMBER
-                                    </div>
-                                    <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
-                                        {formatPoSrNo(selectedCall, false)}
-                                    </div>
-                                </div>
-                                <div>
-                                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                                        COMPLETION DATE
-                                    </div>
-                                    <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
-                                        {formatDateDDMMYY(selectedCall.updatedAt || selectedCall.inspectionDate)}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(3, 1fr)',
-                                gap: '20px 24px',
-                                alignItems: 'center'
-                            }}>
-                                <div>
-                                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
-                                        STATUS
-                                    </div>
-                                    {(() => {
-                                        const modalStatus = getCallStatusInfo(selectedCall.status || selectedCall.workflowStatus, selectedCall.latestAction || selectedCall.action || selectedCall.workflowAction);
-                                        return (
-                                            <span style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: '6px',
-                                                background: modalStatus.bg,
-                                                color: modalStatus.color,
-                                                border: `1px solid ${modalStatus.border}`,
-                                                padding: '4px 12px',
-                                                borderRadius: '16px',
-                                                fontSize: '11px',
-                                                fontWeight: 800
-                                            }}>
-                                                {modalStatus.icon} {modalStatus.label}
-                                            </span>
-                                        );
-                                    })()}
-                                </div>
-                                <div style={{ gridColumn: 'span 2' }}>
-                                    <div style={{ fontSize: '11px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>
-                                        QTY OFFERED / ACCEPTED
-                                    </div>
-                                    <div style={{ fontSize: '16px', fontWeight: 900, color: '#0f172a' }}>
-                                        {Number(selectedCall.offeredQty ?? selectedCall.totalQty ?? selectedCall.orderedQty ?? 0).toLocaleString()} / {Number(selectedCall.acceptedQty ?? selectedCall.qtyAcceptedTillNow ?? selectedCall.totalQty ?? 0).toLocaleString()} <span style={{ fontSize: '13px', fontWeight: 700, color: '#64748b' }}>({getCallUom(selectedCall)})</span>
-                                    </div>
-                                </div>
-                            </div>
+                            {cardLoading ? <Loader2 size={20} className="animate-spin" /> : icon}
                         </div>
+                        <span style={{ fontWeight: '700', color: colors.textColor, fontSize: '13px', textAlign: 'center', lineHeight: 1.25 }}>
+                            {title}
+                        </span>
+                    </button>
+                );
 
-                        {/* Annexure Notification Banner (Userfriendly UI) */}
-                        {annexureNotification && (
+                return (
+                    <div style={{
+                        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
+                        backgroundColor: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(4px)',
+                        zIndex: 10000, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        padding: '20px'
+                    }} onClick={() => { setIsActionsModalOpen(false); setShowCallDetails(false); }}>
+                        <div style={{
+                            background: '#ffffff', borderRadius: '16px', maxWidth: '1020px', width: '95%',
+                            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
+                            position: 'relative', border: '1px solid #e2e8f0', overflow: 'hidden',
+                            maxHeight: '90vh', display: 'flex', flexDirection: 'column'
+                        }} onClick={(e) => e.stopPropagation()}>
+                            {/* Modal Header */}
                             <div style={{
-                                background: annexureNotification.type === 'warning' ? '#fffbeb' : '#f0fdf4',
-                                border: `1.5px solid ${annexureNotification.type === 'warning' ? '#fde68a' : '#bbf7d0'}`,
-                                color: annexureNotification.type === 'warning' ? '#92400e' : '#166534',
-                                borderRadius: '14px',
-                                padding: '12px 18px',
-                                marginBottom: '20px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: '12px',
-                                fontSize: '13.5px',
-                                fontWeight: 700,
-                                boxShadow: '0 4px 12px rgba(217, 119, 6, 0.08)'
+                                padding: '18px 24px',
+                                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                                borderBottom: '1px solid #e2e8f0',
+                                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0
                             }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                                    <AlertCircle size={20} color={annexureNotification.type === 'warning' ? '#d97706' : '#16a34a'} />
-                                    <span>{annexureNotification.message}</span>
-                                </div>
-                                <button
-                                    onClick={() => setAnnexureNotification(null)}
-                                    style={{
-                                        background: 'none', border: 'none', cursor: 'pointer',
-                                        color: annexureNotification.type === 'warning' ? '#92400e' : '#166534',
-                                        fontSize: '18px', fontWeight: 'bold', padding: '0 4px'
-                                    }}
-                                    title="Dismiss"
-                                >×</button>
-                            </div>
-                        )}
-
-                        {/* Actions & Documents Cards */}
-                        <div>
-                            <h4 style={{
-                                margin: '0 0 16px',
-                                fontSize: '15px',
-                                fontWeight: 900,
-                                color: '#0f172a',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '8px'
-                            }}>
-                                <span style={{ color: '#f59e0b' }}>⚡</span> Actions & Documents
-                            </h4>
-
-                            {/* User-friendly UI Notification for Annexures or actions */}
-                            {annexureNotification && (
-                                <div style={{
-                                    marginBottom: '16px',
-                                    padding: '12px 16px',
-                                    borderRadius: '12px',
-                                    background: '#fffbeb',
-                                    border: '1.5px solid #fde68a',
-                                    color: '#b45309',
-                                    fontSize: '13.5px',
-                                    fontWeight: '600',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: '12px',
-                                    boxShadow: '0 2px 8px rgba(245, 158, 11, 0.08)'
+                                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                    <span style={{ color: '#0ea5e9' }}>📋</span> Inspection Call Details - <span style={{ color: '#334155' }}>{selectedCall.callNo}</span>
+                                </h3>
+                                <button onClick={() => { setIsActionsModalOpen(false); setShowCallDetails(false); }} style={{
+                                    background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '50%',
+                                    width: '32px', height: '32px', display: 'flex', alignItems: 'center',
+                                    justifyContent: 'center', cursor: 'pointer', color: '#64748b', transition: 'all 0.2s'
                                 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                        <AlertCircle size={18} color="#d97706" style={{ flexShrink: 0 }} />
-                                        <span>{annexureNotification.message}</span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAnnexureNotification(null)}
-                                        style={{
-                                            background: 'none',
-                                            border: 'none',
-                                            color: '#b45309',
-                                            cursor: 'pointer',
-                                            fontWeight: 'bold',
-                                            padding: '4px',
-                                            display: 'flex',
-                                            alignItems: 'center'
-                                        }}
-                                        title="Dismiss"
-                                    >
-                                        <X size={16} />
-                                    </button>
-                                </div>
-                            )}
+                                    <X size={18} />
+                                </button>
+                            </div>
 
-                            <div style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                                gap: '16px'
-                            }}>
-                                {/* Card 1: PO & MA */}
-                                <div
-                                    onClick={() => handleDownloadPo(selectedCall)}
-                                    style={{
-                                        background: '#faf5ff',
-                                        border: '1.5px solid #e9d5ff',
-                                        borderRadius: '16px',
-                                        padding: '20px 12px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s',
-                                        textAlign: 'center'
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = '#c084fc'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(192, 132, 252, 0.15)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = '#e9d5ff'; e.currentTarget.style.boxShadow = 'none'; }}
-                                >
-                                    <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#fff', border: '1px solid #e9d5ff', color: '#9333ea', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-                                        {downloadingDoc === 'po' ? <Loader2 size={20} className="animate-spin" /> : <FileText size={20} />}
-                                    </div>
-                                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#7e22ce' }}>PO & MA</div>
-                                </div>
-
-                                {/* Card 2: Annexures - Displayed ONLY for Send Call to IBS calls */}
-                                {isCurrentSendToIbs && (
-                                    <div
-                                        style={{
-                                            background: '#eff6ff',
-                                            border: '1.5px solid #dbeafe',
-                                            borderRadius: '16px',
-                                            padding: '20px 12px',
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            cursor: 'pointer',
-                                            transition: 'all 0.2s',
-                                            textAlign: 'center',
-                                            position: 'relative'
-                                        }}
-                                        title="Download Inspection Activity Report & Test Annexures"
-                                        onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = '#60a5fa'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(37, 99, 235, 0.15)'; }}
-                                        onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = '#dbeafe'; e.currentTarget.style.boxShadow = 'none'; }}
-                                        onClick={() => handleDownloadAnnexures(selectedCall)}
-                                    >
-                                        <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#fff', border: '1px solid #dbeafe', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-                                            {downloadingDoc === 'annexures' ? <Loader2 size={20} className="animate-spin" /> : <FileText size={20} />}
-                                        </div>
-                                        <div style={{ fontSize: '13px', fontWeight: 800, color: '#1d4ed8' }}>Annexures</div>
-                                        <div style={{ display: 'none' }}>
-                                            Under Dev
-                                        </div>
-                                    </div>
-                                )}
-
-                                {/* Card 3: Call Letter */}
-                                <div
-                                    onClick={() => handleDownloadCallLetter(selectedCall)}
-                                    style={{
-                                        background: '#ecfeff',
-                                        border: '1.5px solid #cffafe',
-                                        borderRadius: '16px',
-                                        padding: '20px 12px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s',
-                                        textAlign: 'center'
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = '#22d3ee'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(34, 211, 238, 0.15)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = '#cffafe'; e.currentTarget.style.boxShadow = 'none'; }}
-                                >
-                                    <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#fff', border: '1px solid #cffafe', color: '#0891b2', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-                                        {downloadingDoc === 'call_letter' ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />}
-                                    </div>
-                                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#0e7490' }}>Call Letter</div>
-                                </div>
-
-                                {/* Card 4: IC (Inspection Certificate) - Displayed ONLY for Send Call to IBS calls */}
-                                {isCurrentSendToIbs && (
-                                    <div
-                                        onClick={() => handleDownloadIC(selectedCall)}
-                                        style={{
-                                            background: '#fff7ed',
-                                            border: '1.5px solid #ffedd5',
-                                            borderRadius: '16px',
-                                            padding: '20px 12px',
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            cursor: 'pointer',
-                                            transition: 'all 0.2s',
-                                            textAlign: 'center'
-                                        }}
-                                        title="Download e-signed Inspection Certificate"
-                                        onMouseEnter={(e) => {
-                                            e.currentTarget.style.transform = 'translateY(-2px)';
-                                            e.currentTarget.style.borderColor = '#fb923c';
-                                            e.currentTarget.style.boxShadow = '0 8px 20px rgba(251, 146, 60, 0.15)';
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            e.currentTarget.style.transform = 'none';
-                                            e.currentTarget.style.borderColor = '#ffedd5';
-                                            e.currentTarget.style.boxShadow = 'none';
-                                        }}
-                                    >
+                            <div style={{ padding: '24px', overflowY: 'auto' }}>
+                                {showCallDetails ? (
+                                    <RailpadCompletedCallDetailsView
+                                        call={selectedCall}
+                                        details={callDetailsData}
+                                        loading={loadingCallDetails}
+                                        transitionHistory={transitionHistory}
+                                        onBack={() => setShowCallDetails(false)}
+                                        formatDate={formatDateDDMMYY}
+                                    />
+                                ) : (
+                                    <>
+                                        {/* Top 6-field Symmetrical Summary Box */}
                                         <div style={{
-                                            width: '42px', height: '42px', borderRadius: '50%',
-                                            background: '#fff',
-                                            border: '1px solid #ffedd5',
-                                            color: '#ea580c',
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px'
+                                            background: 'linear-gradient(to right, #ffffff, #f8fafc)',
+                                            border: '1px solid #e2e8f0',
+                                            borderLeft: '4px solid #0ea5e9',
+                                            borderRadius: '12px',
+                                            padding: '20px',
+                                            marginBottom: '20px',
+                                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
                                         }}>
-                                            {downloadingDoc === 'ic' ? (
-                                                <Loader2 size={20} className="animate-spin" />
-                                            ) : (
-                                                <FileCheck size={20} />
-                                            )}
+                                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>CALL NUMBER</div>
+                                                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{selectedCall.callNo || '-'}</div>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>PO NUMBER</div>
+                                                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{formatPoSrNo(selectedCall, false)}</div>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>IC NUMBER</div>
+                                                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{icNumberVal}</div>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>COMPLETION DATE</div>
+                                                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{formatDateDDMMYY(selectedCall.icDate || selectedCall.updatedAt || selectedCall.inspectionDate)}</div>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>STATUS</div>
+                                                    <span style={{
+                                                        display: 'inline-flex', alignItems: 'center', gap: '6px',
+                                                        background: modalStatus.bg, color: modalStatus.color, border: `1px solid ${modalStatus.border}`,
+                                                        padding: '4px 12px', borderRadius: '20px', fontSize: '12.5px', fontWeight: 700
+                                                    }}>
+                                                        {modalStatus.icon} {modalStatus.label}
+                                                    </span>
+                                                </div>
+                                                <div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>QTY OFFERED / ACCEPTED</div>
+                                                    <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
+                                                        {Number(selectedCall.offeredQty ?? selectedCall.totalQty ?? selectedCall.orderedQty ?? 0).toLocaleString()} / {Number(selectedCall.acceptedQty ?? selectedCall.qtyAcceptedTillNow ?? selectedCall.totalQty ?? 0).toLocaleString()} <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#64748b' }}>({getCallUom(selectedCall)})</span>
+                                                    </div>
+                                                </div>
+                                            </div>
                                         </div>
-                                        <div style={{ fontSize: '13px', fontWeight: 800, color: '#c2410c' }}>IC</div>
-                                    </div>
-                                )}
 
-                                {/* Card 4b: IC & Correction Slips - Merged IC & Correction Slips */}
-                                {!isHiddenRailpadCall(selectedCall) && (
-                                    <div
-                                        onClick={() => handleDownloadMerged(selectedCall)}
-                                        style={{
-                                            background: '#f0fdf4',
-                                            border: '1.5px solid #bbf7d0',
-                                            borderRadius: '16px',
-                                            padding: '20px 12px',
-                                            display: 'flex',
-                                            flexDirection: 'column',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            cursor: 'pointer',
-                                            transition: 'all 0.2s',
-                                            textAlign: 'center'
-                                        }}
-                                        title="Download Merged IC and Correction Slips"
-                                        onMouseEnter={(e) => {
-                                            e.currentTarget.style.transform = 'translateY(-2px)';
-                                            e.currentTarget.style.borderColor = '#22c55e';
-                                            e.currentTarget.style.boxShadow = '0 8px 20px rgba(34, 197, 94, 0.15)';
-                                        }}
-                                        onMouseLeave={(e) => {
-                                            e.currentTarget.style.transform = 'none';
-                                            e.currentTarget.style.borderColor = '#bbf7d0';
-                                            e.currentTarget.style.boxShadow = 'none';
-                                        }}
-                                    >
-                                        <div style={{
-                                            width: '42px', height: '42px', borderRadius: '50%',
-                                            background: '#fff',
-                                            border: '1px solid #bbf7d0',
-                                            color: '#16a34a',
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px'
-                                        }}>
-                                            {downloadingDoc === 'merged_ic' ? (
-                                                <Loader2 size={20} className="animate-spin" />
-                                            ) : (
-                                                <Files size={20} />
+                                        {/* Single Notification Banner (no duplicate!) */}
+                                        {annexureNotification && (
+                                            <div style={{
+                                                background: annexureNotification.type === 'warning' ? '#fffbeb' : '#f0fdf4',
+                                                border: `1.5px solid ${annexureNotification.type === 'warning' ? '#fde68a' : '#bbf7d0'}`,
+                                                color: annexureNotification.type === 'warning' ? '#92400e' : '#166534',
+                                                borderRadius: '12px', padding: '12px 16px', marginBottom: '18px',
+                                                display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                                                gap: '12px', fontSize: '13.5px', fontWeight: 600
+                                            }}>
+                                                <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                                    <AlertCircle size={18} color={annexureNotification.type === 'warning' ? '#d97706' : '#16a34a'} />
+                                                    <span>{annexureNotification.message}</span>
+                                                </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setAnnexureNotification(null)}
+                                                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'inherit', padding: '2px', display: 'flex' }}
+                                                    title="Dismiss"
+                                                >
+                                                    <X size={16} />
+                                                </button>
+                                            </div>
+                                        )}
+
+                                        {/* Actions & Documents Header */}
+                                        <h4 style={{ margin: '0 0 16px', fontSize: '17px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                            <span style={{ color: '#3b82f6' }}>⚡</span> Actions & Documents
+                                        </h4>
+
+                                        {/* Unified Single-Row Action Cards Grid */}
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(112px, 1fr))', gap: '12px' }}>
+                                            <ActionCard
+                                                title="PO & MA"
+                                                loading={downloadingDoc === 'po'}
+                                                icon={<FileText size={20} />}
+                                                colors={{ bg1: '#faf5ff', bg2: '#f3e8ff', border: '#e9d5ff', iconColor: '#a855f7', textColor: '#9333ea', shadow1: 'rgba(168, 85, 247, 0.2)', shadow2: 'rgba(168, 85, 247, 0.1)' }}
+                                                onClick={() => handleDownloadPo(selectedCall)}
+                                            />
+                                            <ActionCard
+                                                title="Call Details"
+                                                icon={<Eye size={20} />}
+                                                colors={{ bg1: '#eff6ff', bg2: '#dbeafe', border: '#bfdbfe', iconColor: '#3b82f6', textColor: '#1d4ed8', shadow1: 'rgba(59, 130, 246, 0.2)', shadow2: 'rgba(59, 130, 246, 0.1)' }}
+                                                onClick={() => handleOpenCallDetails(selectedCall)}
+                                            />
+                                            {!isWithdrawnCall && (
+                                                <ActionCard
+                                                    title="Call Letter"
+                                                    loading={downloadingDoc === 'call_letter'}
+                                                    icon={<Download size={20} />}
+                                                    colors={{ bg1: '#ecfeff', bg2: '#cffafe', border: '#a5f3fc', iconColor: '#06b6d4', textColor: '#0891b2', shadow1: 'rgba(6, 182, 212, 0.2)', shadow2: 'rgba(6, 182, 212, 0.1)' }}
+                                                    onClick={() => handleDownloadCallLetter(selectedCall)}
+                                                />
                                             )}
+                                            {!isWithdrawnCall && isCurrentSendToIbs && (
+                                                <>
+                                                    <ActionCard
+                                                        title="IC"
+                                                        loading={downloadingDoc === 'ic'}
+                                                        icon={<FileCheck size={20} />}
+                                                        colors={{ bg1: '#ecfdf5', bg2: '#d1fae5', border: '#a7f3d0', iconColor: '#10b981', textColor: '#059669', shadow1: 'rgba(16, 185, 129, 0.2)', shadow2: 'rgba(16, 185, 129, 0.1)' }}
+                                                        onClick={() => handleDownloadIC(selectedCall)}
+                                                        tooltip="Download e-signed Inspection Certificate"
+                                                    />
+                                                    <ActionCard
+                                                        title="Annexures"
+                                                        loading={downloadingDoc === 'annexures'}
+                                                        icon={<FileText size={20} />}
+                                                        colors={{ bg1: '#eef2ff', bg2: '#e0e7ff', border: '#c7d2fe', iconColor: '#6366f1', textColor: '#4f46e5', shadow1: 'rgba(99, 102, 241, 0.2)', shadow2: 'rgba(99, 102, 241, 0.1)' }}
+                                                        onClick={() => handleDownloadAnnexures(selectedCall)}
+                                                        tooltip="Download Inspection Activity Report & Test Annexures"
+                                                    />
+                                                    <ActionCard
+                                                        title="IC & Correction Slips"
+                                                        loading={downloadingDoc === 'merged_ic'}
+                                                        icon={<Files size={20} />}
+                                                        colors={{ bg1: '#f0fdfa', bg2: '#ccfbf1', border: '#99f6e4', iconColor: '#0d9488', textColor: '#0f766e', shadow1: 'rgba(13, 148, 136, 0.2)', shadow2: 'rgba(13, 148, 136, 0.1)' }}
+                                                        onClick={() => handleDownloadMerged(selectedCall)}
+                                                        tooltip="Download Merged IC and Correction Slips"
+                                                    />
+                                                </>
+                                            )}
+                                            <ActionCard
+                                                title="Download All"
+                                                loading={downloadingDoc === 'all'}
+                                                icon={<Download size={20} />}
+                                                colors={{ bg1: '#f0fdf4', bg2: '#dcfce7', border: '#bbf7d0', iconColor: '#22c55e', textColor: '#16a34a', shadow1: 'rgba(34, 197, 94, 0.2)', shadow2: 'rgba(34, 197, 94, 0.1)' }}
+                                                onClick={() => handleDownloadAll(selectedCall)}
+                                            />
                                         </div>
-                                        <div style={{ fontSize: '13px', fontWeight: 800, color: '#15803d' }}>IC & Correction Slips</div>
-                                    </div>
-                                )}
 
-                                {/* Card 5: Download All */}
-                                <div
-                                    onClick={() => handleDownloadAll(selectedCall)}
-                                    style={{
-                                        background: '#f0fdf4',
-                                        border: '1.5px solid #bbf7d0',
-                                        borderRadius: '16px',
-                                        padding: '20px 12px',
-                                        display: 'flex',
-                                        flexDirection: 'column',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        cursor: 'pointer',
-                                        transition: 'all 0.2s',
-                                        textAlign: 'center'
-                                    }}
-                                    onMouseEnter={(e) => { e.currentTarget.style.transform = 'translateY(-2px)'; e.currentTarget.style.borderColor = '#4ade80'; e.currentTarget.style.boxShadow = '0 8px 20px rgba(74, 222, 128, 0.15)'; }}
-                                    onMouseLeave={(e) => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = '#bbf7d0'; e.currentTarget.style.boxShadow = 'none'; }}
-                                >
-                                    <div style={{ width: '42px', height: '42px', borderRadius: '50%', background: '#fff', border: '1px solid #bbf7d0', color: '#16a34a', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '10px' }}>
-                                        {downloadingDoc === 'all' ? <Loader2 size={20} className="animate-spin" /> : <Download size={20} />}
-                                    </div>
-                                    <div style={{ fontSize: '13px', fontWeight: 800, color: '#15803d' }}>Download All</div>
-                                </div>
+                                        {!isCurrentSendToIbs && (
+                                            <div style={{
+                                                marginTop: '16px', padding: '12px 16px', background: '#f8fafc',
+                                                border: '1px solid #e2e8f0', borderRadius: '10px', color: '#475569',
+                                                fontSize: '13px', fontWeight: 600
+                                            }}>
+                                                {isWithdrawnCall
+                                                    ? 'Since this call has been withdrawn, Call Letter, IC, and Annexures are not generated.'
+                                                    : <>IC and Annexures are only available when status is <strong>Send Call to IBS</strong>.</>}
+                                            </div>
+                                        )}
+                                    </>
+                                )}
                             </div>
                         </div>
                     </div>
-                </div>
-            )}
+                );
+            })()}
         </div>
     );
 };

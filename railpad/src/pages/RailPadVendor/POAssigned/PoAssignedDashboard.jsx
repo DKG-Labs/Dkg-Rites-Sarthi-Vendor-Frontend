@@ -381,6 +381,12 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
     });
     const activeSrCount = items.filter(s => s.due > 0).length;
     const totalPoQty = po.qty || items.reduce((acc, s) => acc + (s.orderedQty || s.ordered || 0), 0);
+    const acceptedQty = po.finalQtyAcceptedTillNow != null
+        ? Number(po.finalQtyAcceptedTillNow)
+        : items.reduce((acc, s) => acc + Number(s.acceptedTillNow || s.accepted || 0), 0);
+    const remainingQty = po.quantityRemaining != null
+        ? Number(po.quantityRemaining)
+        : items.reduce((acc, s) => acc + Number(s.due != null ? s.due : Math.max(0, Number(s.orderedQty || s.ordered || 0) - Number(s.acceptedTillNow || s.accepted || 0))), 0);
     const caseNoValue = po.caseNo || po.case_no || '';
     const isCaseNoMissing = !caseNoValue ||
         String(caseNoValue).trim() === '' ||
@@ -433,19 +439,11 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                             cursor: po.pdfPath ? 'pointer' : 'default'
                         }}
                     >
-                        {po.poNo}
+                        {po.poNoWithPrefix || po.poNo}
                     </div>
                     <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
                         Dated: {formatDateDDMMYYYY(po.poDate)}
                     </div>
-                </td>
-                {/* Purchasing Authority */}
-                <td style={{ padding: '16px 8px', verticalAlign: 'top' }}>
-                    <div style={{ fontSize: 12, color: '#334155', fontWeight: 600 }}>{po.rlyShortName || po.purchasingAuthority || 'N/A'}</div>
-                </td>
-                {/* Item Category */}
-                <td style={{ padding: '16px 8px', verticalAlign: 'top' }}>
-                    <div style={{ fontSize: 12, color: '#334155' }}>{po.itemCategory || po.poDes || 'N/A'}</div>
                 </td>
                 {/* Case No. */}
                 <td style={{ padding: '16px 8px', verticalAlign: 'top' }}>
@@ -457,6 +455,20 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                 <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
                     <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
                         {(totalPoQty || 0).toLocaleString()}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
+                </td>
+                {/* Final Quantity Accepted Till Now */}
+                <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
+                    <div style={{ fontWeight: 700, color: '#16a34a', fontSize: 13 }}>
+                        {(acceptedQty || 0).toLocaleString()}
+                    </div>
+                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
+                </td>
+                {/* Quantity Remaining */}
+                <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
+                    <div style={{ fontWeight: 700, color: '#c2410c', fontSize: 13 }}>
+                        {(remainingQty || 0).toLocaleString()}
                     </div>
                     <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
                 </td>
@@ -475,7 +487,7 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
             {/* Expanded Sub-Table */}
             {expanded && (
                 <tr style={{ borderBottom: isLast ? 'none' : '1px solid #e2e8f0' }}>
-                    <td colSpan={8} style={{ padding: 0 }}>
+                    <td colSpan={7} style={{ padding: 0 }}>
                         <div style={{
                             margin: '0 0 12px 44px',
                             border: '1.5px solid #a7d8dc',
@@ -491,7 +503,7 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                                 display: 'flex', alignItems: 'center', gap: 10
                             }}>
                                 <span style={{ color: '#fff', fontWeight: 700, fontSize: 12 }}>
-                                    PO Sr. No. Items — {po.poNo}
+                                    PO Sr. No. Items — {po.poNoWithPrefix || po.poNo}
                                 </span>
                                 <span style={{
                                     background: 'rgba(255,255,255,0.2)', color: '#fff',
@@ -511,8 +523,8 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                                             <th style={thStyle}>Consignee</th>
                                             <th style={{ ...thStyle, textAlign: 'center' }}>Qty on Order</th>
                                             <th style={{ ...thStyle, textAlign: 'center', color: '#7c3aed' }}>Offered Till Now</th>
-                                            <th style={{ ...thStyle, textAlign: 'center', color: '#16a34a' }}>Accepted Till Now</th>
-                                            <th style={{ ...thStyle, textAlign: 'center' }}>Qty Due</th>
+                                            <th style={{ ...thStyle, textAlign: 'center', color: '#16a34a' }}>Final Quantity Accepted Till Now</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>Quantity Remaining</th>
                                             <th style={{ ...thStyle, textAlign: 'center', color: '#0369a1' }}>DP Date / Ext DP Date</th>
                                             <th style={{ ...thStyle, textAlign: 'center' }}>Action</th>
                                         </tr>
@@ -947,10 +959,10 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                             <tr style={{ background: '#fdf8e6', borderBottom: '2px solid #e2e8f0' }}>
                                 <th style={thStyle}></th>
                                 <th style={thStyle}>PO No. &amp; Date</th>
-                                <th style={thStyle}>Purchasing Authority</th>
-                                <th style={thStyle}>Item Category</th>
-                                <th style={thStyle}>Case No.</th>
+                                <th style={thStyle}>IBS Case No.</th>
                                 <th style={{ ...thStyle, textAlign: 'center' }}>PO Quantity</th>
+                                <th style={{ ...thStyle, textAlign: 'center' }}>Final Quantity Accepted Till Now</th>
+                                <th style={{ ...thStyle, textAlign: 'center' }}>Quantity Remaining</th>
                                 <th style={{ ...thStyle, textAlign: 'right' }}>Total PO Value</th>
                             </tr>
                         </thead>
@@ -963,10 +975,10 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                                             <div style={{ width: 120, height: 14, background: '#f1f5f9', borderRadius: 4, marginBottom: 4 }}></div>
                                             <div style={{ width: 80, height: 10, background: '#f1f5f9', borderRadius: 4 }}></div>
                                         </td>
-                                        <td style={{ padding: '20px 8px' }}><div style={{ width: 150, height: 12, background: '#f1f5f9', borderRadius: 4 }}></div></td>
-                                        <td style={{ padding: '20px 8px' }}><div style={{ width: 180, height: 12, background: '#f1f5f9', borderRadius: 4 }}></div></td>
                                         <td style={{ padding: '20px 8px' }}><div style={{ width: 110, height: 12, background: '#f1f5f9', borderRadius: 4 }}></div></td>
                                         <td style={{ padding: '20px 8px' }}><div style={{ width: 60, height: 14, background: '#f1f5f9', borderRadius: 4, margin: '0 auto' }}></div></td>
+                                        <td style={{ padding: '20px 8px' }}><div style={{ width: 70, height: 14, background: '#f1f5f9', borderRadius: 4, margin: '0 auto' }}></div></td>
+                                        <td style={{ padding: '20px 8px' }}><div style={{ width: 70, height: 14, background: '#f1f5f9', borderRadius: 4, margin: '0 auto' }}></div></td>
                                         <td style={{ padding: '20px 8px' }}><div style={{ width: 80, height: 14, background: '#f1f5f9', borderRadius: 4, marginLeft: 'auto' }}></div></td>
                                     </tr>
                                 ))

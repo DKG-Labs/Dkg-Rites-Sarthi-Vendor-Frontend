@@ -5,6 +5,7 @@ import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import { InstrumentForm } from '../components/CalibrationForms';
 import { getDetailedStatus, isProcessCallNo, PROCESS_INSPECTION_STARTED_STATUSES } from '../utils/statusMapper';
+import { findDuplicateActiveCall } from '../utils/ercCallDuplicateValidation';
 import InitialCalibrationRegistration from '../components/InitialCalibrationRegistration';
 import RaiseInspectionCallForm from '../components/RaiseInspectionCallForm';
 import { MasterUpdatingForm } from '../components/MasterUpdatingForm';
@@ -382,13 +383,20 @@ const VendorDashboardPage = ({ onBack }) => {
         // Backend returns VendorPoHeaderResponseDto with: poNo, poDate, poDes, qty, unit, poItem[]
         const transformedData = response.data.map((item, index) => ({
           id: index + 1, // Generate ID since backend doesn't return it
-          po_no: item.poNo || '',
+          po_no: item.poNoWithPrefix || item.poNo || '',
           po_date: item.poDate || '',
           description: item.poDes || '',
           zone_name: item.rlyShortName || item.rly_short_name || item.rlyCd || 'N/A',
           quantity: item.qty || 0,
           unit: item.unit || '',
           case_no: item.caseNo || 'N/A',
+          accepted_quantity: item.finalQtyAcceptedTillNow != null
+            ? item.finalQtyAcceptedTillNow
+            : (item.poItem || []).reduce((sum, poItem) => sum + Number(poItem.acceptedTillNow || poItem.accepted || 0), 0),
+          remaining_quantity: item.quantityRemaining != null
+            ? item.quantityRemaining
+            : (item.poItem || []).reduce((sum, poItem) => sum + Number(poItem.due != null ? poItem.due : Math.max(0, Number(poItem.orderedQty || poItem.ordered || 0) - Number(poItem.acceptedTillNow || poItem.accepted || 0))), 0),
+          total_value: item.totalValue || 0,
           status: 'Fresh PO',
           pdfPath: item.pdfPath || '',
           amendment_no: '',
@@ -403,6 +411,9 @@ const VendorDashboardPage = ({ onBack }) => {
             consignee: poItem.conigness || '',
             delivery_period: poItem.deliveryPeriod || '',
             extended_delivery_period: poItem.extendedDeliveryPeriod || '',
+            offered_quantity: poItem.offeredTillNow || poItem.offered || 0,
+            accepted_quantity: poItem.acceptedTillNow || poItem.accepted || 0,
+            remaining_quantity: poItem.due != null ? poItem.due : 0,
             item_code: '',
             unit_price: 0,
             total_price: 0
@@ -638,6 +649,9 @@ const VendorDashboardPage = ({ onBack }) => {
           uom: call.uom || '',
           scheduledDate: call.scheduledDate,
           unitName: call.unitName || call.placeOfInspection || 'N/A',
+          companyName: call.companyName || '',
+          placeOfInspection: call.placeOfInspection || '',
+          vendorId: call.vendorId || user?.userName || '',
           poSerialNo: call.poSerialNo || 'N/A',
           inspection_details: {
             inspector_name: call.ieName || 'N/A',
@@ -1171,7 +1185,35 @@ const VendorDashboardPage = ({ onBack }) => {
     setModifyingCall(null);
   };
 
+  const isSubmittingCallRef = useRef(false);
+
   const handleSubmitInspectionRequest = async (data) => {
+    if (isSubmittingCallRef.current) {
+      return;
+    }
+
+    const existingDuplicate = findDuplicateActiveCall(
+      [...requestedCalls, ...completedCalls],
+      {
+        vendorId: user?.userName || data.vendorId,
+        placeOfInspection: data.placeOfInspection,
+        companyName: data.company_name,
+        unitName: data.unit_name,
+        poNo: data.po_no,
+        poSerialNo: data.po_serial_no,
+        typeOfCall: data.type_of_call
+      }
+    );
+
+    if (existingDuplicate) {
+      setNotification({
+        message: `❌ Duplicate inspection call blocked: an active ${existingDuplicate.typeOfCall || data.type_of_call} call (${existingDuplicate.icNumber}, status: ${existingDuplicate.status}) already exists for Unit/POI "${existingDuplicate.unitName || data.unit_name || data.placeOfInspection}" and PO Serial No "${data.po_serial_no}".`,
+        type: 'error'
+      });
+      return;
+    }
+
+    isSubmittingCallRef.current = true;
     setIsLoading(true);
     try {
       // Step 1: Save inspection call data to DATABASE
@@ -1392,10 +1434,11 @@ const VendorDashboardPage = ({ onBack }) => {
       let errorMessage = error.message || 'Unknown error occurred';
       let errorDetails = '';
 
-      // Check if error has response data (from backend API)
-      if (error.response?.data) {
-        const backendError = error.response.data;
-        errorMessage = backendError.message || backendError.error || errorMessage;
+      // Check if error has response data (from httpClient ApiError or axios-style response)
+      const backendPayload = error.response?.data || error.data;
+      if (backendPayload) {
+        const backendError = backendPayload;
+        errorMessage = backendError?.responseStatus?.message || backendError.message || backendError.error || errorMessage;
 
         // Check for validation errors
         if (backendError.validationErrors) {
@@ -1425,6 +1468,7 @@ const VendorDashboardPage = ({ onBack }) => {
         type: 'error'
       });
     } finally {
+      isSubmittingCallRef.current = false;
       setIsLoading(false);
     }
   };
@@ -3681,51 +3725,66 @@ const VendorDashboardPage = ({ onBack }) => {
   const poColumns = [
     {
       key: 'po_no',
-      label: 'PO No.',
-      width: '150px',
+      label: 'PO No. & Date',
+      width: '170px',
       render: (value, po) => {
-        if (po.pdfPath) {
-          return (
-            <button
-              onClick={() => {
-                setViewingPdfUrl(po.pdfPath);
-                setViewingPo(po);
-              }}
-              style={{
-                background: 'none',
-                border: 'none',
-                color: '#2563eb',
-                textDecoration: 'underline',
-                cursor: 'pointer',
-                padding: 0,
-                font: 'inherit',
-                textAlign: 'left',
-                fontWeight: '600'
-              }}
-            >
-              {value}
-            </button>
-          );
-        }
-        return value;
+        const poNumber = po.pdfPath ? (
+          <button
+            onClick={() => {
+              setViewingPdfUrl(po.pdfPath);
+              setViewingPo(po);
+            }}
+            style={{
+              background: 'none', border: 'none', color: '#2563eb',
+              textDecoration: 'underline', cursor: 'pointer', padding: 0,
+              font: 'inherit', textAlign: 'left', fontWeight: '600'
+            }}
+          >
+            {value}
+          </button>
+        ) : value;
+        return (
+          <div>
+            <div>{poNumber}</div>
+            <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>Dated: {formatDate(po.po_date)}</div>
+          </div>
+        );
       }
     },
     {
-      key: 'po_date',
-      label: 'PO Date',
-      width: '120px',
-      render: (value) => formatDate(value)
-    },
-    { key: 'zone_name', label: 'Zone Name', width: '120px' },
-    // { key: 'description', label: 'Vendor Name', width: '220px' },
-    { key: 'quantity', label: 'Qty', width: '100px' },
-    { key: 'unit', label: 'Unit', width: '80px' },
-    // { key: 'location', label: 'Location' },
-    {
       key: 'case_no',
-      label: 'Case No.',
+      label: 'IBS Case No.',
       width: '130px',
       render: (value) => <span style={{ fontWeight: '600', color: '#374151' }}>{value || 'N/A'}</span>
+    },
+    {
+      key: 'quantity',
+      label: 'PO Quantity',
+      width: '100px',
+      render: (value, po) => (
+        <div style={{ textAlign: 'center' }}>
+          <div style={{ fontWeight: '700' }}>{Number(value || 0).toLocaleString()}</div>
+          <div style={{ fontSize: '11px', color: '#64748b' }}>{po.unit || 'Nos.'}</div>
+        </div>
+      )
+    },
+    {
+      key: 'accepted_quantity',
+      label: 'Final Quantity Accepted Till Now',
+      width: '150px',
+      render: (value, po) => <span style={{ fontWeight: '600', color: '#166534' }}>{Number(value || 0).toLocaleString()} {po.unit || ''}</span>
+    },
+    {
+      key: 'remaining_quantity',
+      label: 'Quantity Remaining',
+      width: '130px',
+      render: (value, po) => <span style={{ fontWeight: '600', color: '#c2410c' }}>{Number(value || 0).toLocaleString()} {po.unit || ''}</span>
+    },
+    {
+      key: 'total_value',
+      label: 'Total PO Value',
+      width: '130px',
+      render: (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
     }
   ];
 
@@ -4890,7 +4949,7 @@ const VendorDashboardPage = ({ onBack }) => {
                                                   onClick={() => handlePOItemsSort(po.id, 'po_serial_no')}
                                                   style={{ cursor: 'pointer', userSelect: 'none' }}
                                                 >
-                                                  PO Serial No. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  SR. No. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
                                                 <th
                                                   onClick={() => handlePOItemsSort(po.id, 'consignee')}
@@ -4902,13 +4961,16 @@ const VendorDashboardPage = ({ onBack }) => {
                                                   onClick={() => handlePOItemsSort(po.id, 'item_qty')}
                                                   style={{ cursor: 'pointer', userSelect: 'none' }}
                                                 >
-                                                  Ordered Quantity {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  Quantity on Order {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
+                                                <th>Offered Till Now</th>
+                                                <th>Final Quantity Accepted Till Now</th>
+                                                <th>Quantity Remaining</th>
                                                 <th
                                                   onClick={() => handlePOItemsSort(po.id, 'delivery_period')}
                                                   style={{ cursor: 'pointer', userSelect: 'none' }}
                                                 >
-                                                  Original DP Date / Extended DP Date {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  DP Date / Ext DP Date {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
                                                 <th>Action</th>
                                               </tr>
@@ -5007,6 +5069,15 @@ const VendorDashboardPage = ({ onBack }) => {
                                                         <td>{item.po_serial_no}</td>
                                                         <td>{item.consignee}</td>
                                                         <td>{item.item_qty} {item.item_unit}</td>
+                                                        <td style={{ textAlign: 'center', color: '#7c3aed', fontWeight: '600' }}>
+                                                          {Number(item.offered_quantity || 0).toLocaleString()}
+                                                        </td>
+                                                        <td style={{ textAlign: 'center', color: '#16a34a', fontWeight: '600' }}>
+                                                          {Number(item.accepted_quantity || 0).toLocaleString()}
+                                                        </td>
+                                                        <td style={{ textAlign: 'center', color: '#c2410c', fontWeight: '700' }}>
+                                                          {Number(item.remaining_quantity || 0).toLocaleString()}
+                                                        </td>
                                                         <td>
                                                           {item.extended_delivery_period
                                                             ? `ODP: ${formatDate(item.delivery_period).replace(/-/g, '.')} / EDP: ${formatDate(item.extended_delivery_period).replace(/-/g, '.')}`
@@ -5695,6 +5766,8 @@ const VendorDashboardPage = ({ onBack }) => {
                 inventoryEntries={inventoryEntries}
                 availableHeatNumbers={availableHeatNumbers}
                 vendorId={currentUser.id}
+                vendorCode={user?.userName || ''}
+                existingCalls={[...requestedCalls, ...completedCalls]}
                 onSubmit={handleSubmitInspectionRequest}
                 isLoading={isLoading}
                 completeDiversionSrNos={completeDiversionSrNos}
@@ -6285,6 +6358,8 @@ const VendorDashboardPage = ({ onBack }) => {
                     inventoryEntries={inventoryEntries}
                     availableHeatNumbers={availableHeatNumbers}
                     vendorId={currentUser.id}
+                    vendorCode={user?.userName || ''}
+                    existingCalls={[...requestedCalls, ...completedCalls]}
                     onSubmit={isViewOnlyMode ? handleCloseInspectionModal : (isModifyMode ? handleSubmitModifyRequest : handleSubmitInspectionRequest)}
                     isLoading={isLoading}
                     isModifyMode={isModifyMode}

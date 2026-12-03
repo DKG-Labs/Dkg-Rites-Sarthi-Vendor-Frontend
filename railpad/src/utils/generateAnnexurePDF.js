@@ -1,25 +1,27 @@
-import { API_BASE_URL } from '../services/config';
+import {
+    generateSystemRailpadAnnexurePDF,
+    getCandidateBaseUrls,
+    getRailpadAuthToken,
+} from './railpadAnnexureGenerator.js';
 
 /**
- * Downloads official Railpad Annexures PDF using the Case Letter Info API:
- * GET /case-letter/info/{callNo} (e.g. https://api.ritesqasarthi.com/sarthi-backend/api/case-letter/info/{callNo})
- *
- * If found: Downloads the verified Annexure / Case Letter document.
- * If not found: Throws user-friendly error "Annexure could not find for call no : {callNo}".
+ * Downloads RailPad Annexures for a completed call:
+ * 1. Uploaded IE Annexures (/ic-annexures/list?moduleType=RAILPAD)
+ * 2. Generated Case Letter / Annexure (/case-letter/info)
+ * 3. System-generated Process Annexure-A (RPP-*) or Final Inspection Annexure (RPF-*)
  */
 export const generateRailpadAnnexurePDF = async (call, shouldDownload = true) => {
     if (!call) {
-        throw new Error("No call details provided.");
+        throw new Error('No call details provided.');
     }
 
     const rawCallNo = call.callNo || call.call_no || call.requestId || call.inspectionCallNo || '';
     if (!rawCallNo) {
-        throw new Error("Annexure could not find for call no : Unknown");
+        throw new Error('Call Number not found.');
     }
 
     const cleanCallNo = String(rawCallNo).trim();
 
-    // Candidate keys to check across call number variants
     const candidateKeys = Array.from(new Set([
         cleanCallNo,
         call.callNo,
@@ -34,30 +36,25 @@ export const generateRailpadAnnexurePDF = async (call, shouldDownload = true) =>
         cleanCallNo.startsWith('ER-') ? cleanCallNo.replace('ER-', 'RPP-') : null,
     ].filter(Boolean).map(s => String(s).trim())));
 
-    const token = localStorage.getItem('railpad_token') || localStorage.getItem('token') || sessionStorage.getItem('token');
+    const token = getRailpadAuthToken();
     const headers = {
         'Accept': 'application/json',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
     };
-
-    const baseUrls = [
-        API_BASE_URL,
-        'https://api.ritesqasarthi.com/sarthi-backend/api',
-        'https://sarthibackendservice-bfe2eag3byfkbsa6.canadacentral-01.azurewebsites.net/sarthi-backend/api'
-    ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i);
+    const downloadHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+    const baseUrls = getCandidateBaseUrls();
 
     let docData = null;
     let matchedCallNo = cleanCallNo;
-    let matchedBaseUrl = API_BASE_URL;
+    let matchedBase = baseUrls[0];
 
-    // 1. Check /ic-annexures/list?callNo=...&moduleType=RAILPAD first
+    // 1. Check /api/ic-annexures/list (explicit IE manual annexure uploads)
     for (const bUrl of baseUrls) {
         for (const k of candidateKeys) {
             try {
-                const listUrl = `${bUrl}/ic-annexures/list?callNo=${encodeURIComponent(k)}&moduleType=RAILPAD`;
-                const res = await fetch(listUrl, { method: 'GET', headers });
-                if (res.ok) {
-                    const listJson = await res.json();
+                const listRes = await fetch(`${bUrl}/ic-annexures/list?callNo=${encodeURIComponent(k)}&moduleType=RAILPAD`, { headers });
+                if (listRes.ok) {
+                    const listJson = await listRes.json();
                     const docs = listJson?.data || listJson?.responseData || (Array.isArray(listJson) ? listJson : []);
                     if (Array.isArray(docs) && docs.length > 0 && docs[0]) {
                         const first = docs[0];
@@ -66,110 +63,108 @@ export const generateRailpadAnnexurePDF = async (call, shouldDownload = true) =>
                             source: 'ic-annexures',
                             id: rawDocId,
                             blobUrl: first.blobUrl || first.fileUrl || (rawDocId ? `${bUrl}/ic-annexures/download/${rawDocId}` : null),
-                            originalFileName: first.originalFileName || first.fileName || `Annexure_${k}.pdf`
+                            originalFileName: first.originalFileName || first.fileName || `Annexure_${k}.pdf`,
                         };
                         matchedCallNo = k;
-                        matchedBaseUrl = bUrl;
+                        matchedBase = bUrl;
                         break;
                     }
                 }
-            } catch (_) {}
+            } catch {
+                // continue trying next candidate
+            }
         }
         if (docData) break;
     }
 
-    // 2. Check official API: GET /case-letter/info/{callNo} if /ic-annexures didn't match
+    // 2. Fallback: Check /api/case-letter/info (saved Railpad Annexures / Case Letters)
     if (!docData) {
         for (const bUrl of baseUrls) {
             for (const k of candidateKeys) {
                 try {
-                    const infoUrl = `${bUrl}/case-letter/info/${encodeURIComponent(k)}`;
-                    const res = await fetch(infoUrl, { method: 'GET', headers });
+                    const res = await fetch(`${bUrl}/case-letter/info/${encodeURIComponent(k)}`, { headers });
                     if (res.ok) {
                         const json = await res.json();
                         if (json && json.exists && json.data) {
                             docData = {
                                 ...json.data,
-                                source: 'case-letter'
+                                source: 'case-letter',
                             };
                             matchedCallNo = k;
-                            matchedBaseUrl = bUrl;
+                            matchedBase = bUrl;
                             break;
                         }
                     }
-                } catch (err) {
-                    // Connection or CORS error on this endpoint, continue
+                } catch {
+                    // continue trying next candidate
                 }
             }
             if (docData) break;
         }
     }
 
-    // 3. If NOT found: Throw exact user-facing error message
-    if (!docData) {
+    // Download/open uploaded file if found
+    if (docData) {
+        const finalFileName = docData.originalFileName || `Annexure_${matchedCallNo.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
+        const dlUrls = docData.source === 'ic-annexures'
+            ? [
+                docData.id ? `${matchedBase}/ic-annexures/download/${docData.id}` : null,
+                docData.blobUrl,
+            ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i)
+            : [
+                `${matchedBase}/case-letter/download/${encodeURIComponent(matchedCallNo)}`,
+                `${matchedBase}/case-letter/view/${encodeURIComponent(matchedCallNo)}`,
+            ].filter(Boolean);
+
+        for (const dlUrl of dlUrls) {
+            try {
+                const resp = await fetch(dlUrl, { method: 'GET', headers: downloadHeaders });
+                if (resp.ok) {
+                    const blob = await resp.blob();
+                    if (blob && blob.size > 0) {
+                        const objUrl = window.URL.createObjectURL(blob);
+                        if (shouldDownload) {
+                            const a = document.createElement('a');
+                            a.href = objUrl;
+                            a.download = finalFileName;
+                            document.body.appendChild(a);
+                            a.click();
+                            document.body.removeChild(a);
+                            try {
+                                window.open(objUrl, '_blank');
+                            } catch {
+                                // ignore popup blocker
+                            }
+                            setTimeout(() => window.URL.revokeObjectURL(objUrl), 5000);
+                        }
+                        return { success: true, blob, fileName: finalFileName, url: objUrl };
+                    }
+                }
+            } catch {
+                // try next URL
+            }
+        }
+
+        if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
+            if (shouldDownload) {
+                const link = document.createElement('a');
+                link.href = docData.blobUrl;
+                link.download = finalFileName;
+                link.target = '_blank';
+                link.rel = 'noopener noreferrer';
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+            }
+            return { success: true, fileName: finalFileName, url: docData.blobUrl };
+        }
+    }
+
+    // 3. System fallback: generate Process Annexure-A (RPP-*) or Final Inspection Annexure (RPF-*) from backend data
+    try {
+        return await generateSystemRailpadAnnexurePDF(call, cleanCallNo, shouldDownload);
+    } catch (genErr) {
+        console.error('Failed to generate system RailPad Annexure PDF:', genErr);
         throw new Error(`Annexure could not find for call no : ${cleanCallNo}`);
     }
-
-    // 4. Download or open the found Annexure document (authenticated backend stream first)
-    const finalFileName = docData.originalFileName || `Annexure_${matchedCallNo.replace(/[/\\?%*:|"<>]/g, '_')}.pdf`;
-    const dlHeaders = {
-        'Accept': 'application/pdf, */*',
-        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-    };
-
-    const backendEndpoints = docData.source === 'ic-annexures'
-        ? [
-            docData.id ? `${matchedBaseUrl}/ic-annexures/download/${docData.id}` : null,
-            docData.blobUrl
-        ].filter((v, i, a) => Boolean(v) && a.indexOf(v) === i)
-        : [
-            `${matchedBaseUrl}/case-letter/download/${encodeURIComponent(matchedCallNo)}`,
-            `${matchedBaseUrl}/case-letter/view/${encodeURIComponent(matchedCallNo)}`,
-            cleanCallNo !== matchedCallNo ? `${matchedBaseUrl}/case-letter/download/${encodeURIComponent(cleanCallNo)}` : null,
-            cleanCallNo !== matchedCallNo ? `${matchedBaseUrl}/case-letter/view/${encodeURIComponent(cleanCallNo)}` : null
-        ].filter(Boolean);
-
-    for (const dlUrl of backendEndpoints) {
-        try {
-            const resp = await fetch(dlUrl, { method: 'GET', headers: dlHeaders });
-            if (resp.ok) {
-                const blob = await resp.blob();
-                if (blob && blob.size > 0) {
-                    const objUrl = window.URL.createObjectURL(blob);
-                    if (shouldDownload) {
-                        const a = document.createElement('a');
-                        a.href = objUrl;
-                        a.download = finalFileName;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        setTimeout(() => window.URL.revokeObjectURL(objUrl), 5000);
-                    } else {
-                        window.open(objUrl, '_blank');
-                    }
-                    return { success: true, blob, fileName: finalFileName, url: objUrl };
-                }
-            }
-        } catch (_) {}
-    }
-
-    if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
-        if (shouldDownload) {
-            const link = document.createElement('a');
-            link.href = docData.blobUrl;
-            link.download = finalFileName;
-            link.target = '_blank';
-            link.rel = 'noopener noreferrer';
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-        } else {
-            window.open(docData.blobUrl, '_blank');
-        }
-        return { success: true, fileName: finalFileName, url: docData.blobUrl };
-    }
-
-    throw new Error(`Annexure could not find for call no : ${cleanCallNo}`);
 };
-
-export default generateRailpadAnnexurePDF;

@@ -2,7 +2,8 @@
 // Raising an Inspection Call Form - ERC Raw Material, Process, Final stages
 // Based on SARTHI specification for Indian Railways inspection management
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { findDuplicateActiveCall } from '../utils/ercCallDuplicateValidation';
 import {
   // COMPANY_UNIT_MASTER, // Commented out - now using POI API instead of mock data
   // MANUFACTURER_MASTER,
@@ -419,6 +420,8 @@ export const RaiseInspectionCallForm = ({
   selectedItem = null,
   selectedSubPO = null,
   vendorId = null,
+  vendorCode = '',
+  existingCalls = [],
   onSubmit,
   isLoading = false,
   isModifyMode = false,
@@ -468,6 +471,11 @@ export const RaiseInspectionCallForm = ({
   const [loadingUnitDetails, setLoadingUnitDetails] = useState(false);
   const [isPoiBlocked, setIsPoiBlocked] = useState(false);
   const [poiBlockMessage, setPoiBlockMessage] = useState('');
+  const [isCheckingPoiBlock, setIsCheckingPoiBlock] = useState(
+    Boolean(formData.company_name && formData.unit_name)
+  );
+  const [poiBlockCheckError, setPoiBlockCheckError] = useState('');
+  const [poiCheckAttempt, setPoiCheckAttempt] = useState(0);
 
   // Notification state
   const [notification, setNotification] = useState({ message: '', type: 'error' });
@@ -856,58 +864,65 @@ export const RaiseInspectionCallForm = ({
 
   // Fetch unit details (address and POI code) when both company and unit are selected
   useEffect(() => {
+    let isCurrentSelection = true;
+
     const fetchUnitDetails = async () => {
       if (formData.company_name && formData.unit_name) {
         setLoadingUnitDetails(true);
+        setIsCheckingPoiBlock(true);
         setIsPoiBlocked(false);
         setPoiBlockMessage('');
+        setPoiBlockCheckError('');
+        setPoiCode('');
+        setFormData(prev => ({ ...prev, unit_address: '' }));
+
         try {
           console.log('📍 Fetching unit details for:', formData.company_name, '-', formData.unit_name);
           const response = await poiMappingService.getUnitDetails(
             formData.company_name,
             formData.unit_name
           );
-          console.log('📦 Unit details response:', response);
-
-          if (response && response.data) {
-            const { address, poiCode: fetchedPoiCode } = response.data;
-            console.log('✅ Setting unit address and POI code:', address, fetchedPoiCode);
-
-            // Update form data with address
-            setFormData(prev => ({
-              ...prev,
-              unit_address: address || ''
-            }));
-
-            // Store POI code in state
-            setPoiCode(fetchedPoiCode || '');
-
-            // Check if this POI is blocked due to pending cancellation payment
-            if (fetchedPoiCode && vendorId) {
-              try {
-                const blockResult = await inspectionCallService.checkPlantPaymentBlock(fetchedPoiCode, vendorId);
-                if (blockResult && blockResult.blocked) {
-                  setIsPoiBlocked(true);
-                  setPoiBlockMessage(
-                    blockResult.message ||
-                    'Call raising is blocked for this Place of Inspection due to pending cancellation charges. Please clear outstanding payment in Payment Details module.'
-                  );
-                }
-              } catch (_) {
-                // Block check failure is non-fatal; allow form to proceed
-              }
-            }
-          } else {
-            console.log('⚠️ Response not successful');
-            setFormData(prev => ({ ...prev, unit_address: '' }));
-            setPoiCode('');
+          const unitDetails = response?.data?.responseData || response?.responseData || response?.data;
+          const fetchedPoiCode = unitDetails?.poiCode || unitDetails?.poi_code;
+          if (!unitDetails || !fetchedPoiCode) {
+            throw new Error('The selected unit does not have a configured POI code.');
           }
+          if (!isCurrentSelection) return;
+
+          setFormData(prev => ({
+            ...prev,
+            unit_address: unitDetails.address || ''
+          }));
+          setPoiCode(fetchedPoiCode);
+
+          const effectiveVendorCode = vendorCode || vendorId;
+          if (!effectiveVendorCode) {
+            throw new Error('Vendor code is unavailable; payment status cannot be checked.');
+          }
+
+          const blockResult = await inspectionCallService.checkPlantPaymentBlock(
+            fetchedPoiCode,
+            effectiveVendorCode
+          );
+          if (!isCurrentSelection) return;
+
+          setIsPoiBlocked(blockResult.blocked);
+          setPoiBlockMessage(blockResult.blocked
+            ? blockResult.message ||
+              `Call raising is blocked for ${formData.unit_name} due to pending cancellation charges. Please clear the outstanding payment in Payment Details.`
+            : '');
         } catch (error) {
-          console.error('❌ Error fetching unit details:', error);
-          setFormData(prev => ({ ...prev, unit_address: '' }));
-          setPoiCode('');
+          if (isCurrentSelection) {
+            console.error('Unable to verify payment block for selected unit:', error);
+            setPoiBlockCheckError(
+              'Unable to verify this unit’s cancellation-payment status. Call submission is disabled until the check succeeds.'
+            );
+          }
         } finally {
-          setLoadingUnitDetails(false);
+          if (isCurrentSelection) {
+            setLoadingUnitDetails(false);
+            setIsCheckingPoiBlock(false);
+          }
         }
       } else {
         // Reset address and POI code when company or unit not selected
@@ -915,11 +930,17 @@ export const RaiseInspectionCallForm = ({
         setPoiCode('');
         setIsPoiBlocked(false);
         setPoiBlockMessage('');
+        setPoiBlockCheckError('');
+        setLoadingUnitDetails(false);
+        setIsCheckingPoiBlock(false);
       }
     };
 
     fetchUnitDetails();
-  }, [formData.company_name, formData.unit_name, vendorId]);
+    return () => {
+      isCurrentSelection = false;
+    };
+  }, [formData.company_name, formData.unit_name, vendorId, vendorCode, poiCheckAttempt]);
 
   // Fetch heat numbers when certificate numbers are selected
   // Aggregates heat numbers from ALL selected RM IC numbers
@@ -2675,7 +2696,58 @@ export const RaiseInspectionCallForm = ({
 
 
 
+  const submitLockRef = useRef(false);
+
+  const duplicateActiveCall = useMemo(() => {
+    if (isModifyMode || isViewMode) return null;
+    if (!formData.type_of_call || !formData.po_serial_no) return null;
+    if (!poiCode && !formData.unit_name) return null;
+    return findDuplicateActiveCall(existingCalls, {
+      vendorId: vendorCode || vendorId,
+      placeOfInspection: poiCode,
+      companyName: formData.company_name,
+      unitName: formData.unit_name,
+      poNo: formData.po_no,
+      poSerialNo: formData.po_serial_no,
+      typeOfCall: formData.type_of_call
+    });
+  }, [
+    isModifyMode,
+    isViewMode,
+    existingCalls,
+    vendorCode,
+    vendorId,
+    poiCode,
+    formData.company_name,
+    formData.unit_name,
+    formData.po_no,
+    formData.po_serial_no,
+    formData.type_of_call
+  ]);
+
   const handleSubmit = () => {
+    if (isPoiBlocked || isCheckingPoiBlock || poiBlockCheckError) {
+      setNotification({
+        message: isPoiBlocked
+          ? poiBlockMessage
+          : isCheckingPoiBlock
+          ? "Please wait while the selected unit's payment status is checked."
+            : poiBlockCheckError,
+        type: 'error'
+      });
+      return;
+    }
+
+    if (duplicateActiveCall) {
+      setNotification({
+        message: `❌ Duplicate inspection call blocked: an active ${duplicateActiveCall.typeOfCall || formData.type_of_call} call (${duplicateActiveCall.icNumber}, status: ${duplicateActiveCall.status}) already exists for Unit/POI "${duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "${formData.po_serial_no}".`,
+        type: 'error'
+      });
+      return;
+    }
+    if (submitLockRef.current || isLoading) {
+      return;
+    }
     console.log('🚀 Submitting form data:', formData);
     console.log('📋 Validation starting...');
 
@@ -3077,7 +3149,10 @@ export const RaiseInspectionCallForm = ({
     console.log('🏗️ Unit Name:', filteredData.unit_name);
     console.log('📍 Full formData.company_id:', formData.company_id);
     console.log('📍 Full formData.unit_id:', formData.unit_id);
-    onSubmit(filteredData);
+    submitLockRef.current = true;
+    Promise.resolve(onSubmit(filteredData)).finally(() => {
+      submitLockRef.current = false;
+    });
   };
 
   const handleReset = () => {
@@ -4444,6 +4519,10 @@ export const RaiseInspectionCallForm = ({
                       unit_address: ''
                     }));
                     setPoiCode('');
+                    setIsPoiBlocked(false);
+                    setPoiBlockMessage('');
+                    setPoiBlockCheckError('');
+                    setIsCheckingPoiBlock(false);
                   }}
                   disabled={loadingCompanies}
                 >
@@ -4481,6 +4560,10 @@ export const RaiseInspectionCallForm = ({
                       unit_address: ''
                     }));
                     setPoiCode('');
+                    setIsPoiBlocked(false);
+                    setPoiBlockMessage('');
+                    setPoiBlockCheckError('');
+                    setIsCheckingPoiBlock(Boolean(selectedUnitName));
                   }}
                   disabled={loadingUnits || !formData.company_name}
                 >
@@ -4537,6 +4620,65 @@ export const RaiseInspectionCallForm = ({
               </div>
             )}
 
+            {isCheckingPoiBlock && (
+              <div role="status" style={{ margin: '8px 0 4px', color: '#475569', fontSize: '13px' }}>
+                Checking cancellation-payment status for {formData.unit_name}…
+              </div>
+            )}
+
+            {poiBlockCheckError && (
+              <div role="alert" style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderLeft: '4px solid #dc2626',
+                borderRadius: '6px',
+                padding: '12px 16px',
+                margin: '8px 0 4px',
+                color: '#991b1b',
+                fontSize: '13px',
+                lineHeight: '1.5'
+              }}>
+                <span>{poiBlockCheckError}</span>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => setPoiCheckAttempt(attempt => attempt + 1)}
+                  disabled={isCheckingPoiBlock}
+                >
+                  Retry check
+                </button>
+              </div>
+            )}
+
+            {duplicateActiveCall && (
+              <div style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                gap: '10px',
+                background: '#fef2f2',
+                border: '1px solid #fecaca',
+                borderLeft: '4px solid #dc2626',
+                borderRadius: '6px',
+                padding: '12px 16px',
+                margin: '8px 0 4px',
+                color: '#991b1b',
+                fontSize: '13.5px',
+                lineHeight: '1.5'
+              }}>
+                <span style={{ fontSize: '16px', marginTop: '1px' }}>⚠️</span>
+                <div>
+                  <strong>Duplicate Inspection Call Blocked ({duplicateActiveCall.icNumber} — {duplicateActiveCall.status})</strong>
+                  <div style={{ marginTop: '2px' }}>
+                    An active {duplicateActiveCall.typeOfCall || formData.type_of_call} call already exists for Unit/POI "{duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "{formData.po_serial_no}". Select a different Unit/Place of Inspection, PO Serial Number, or Inspection Stage to raise a new call.
+                  </div>
+                </div>
+              </div>
+            )}
+
             <SectionHeader title="Additional Information" />
 
             <div className="ric-form-grid">
@@ -4576,11 +4718,27 @@ export const RaiseInspectionCallForm = ({
                 type="button"
                 className="btn btn-primary"
                 onClick={handleSubmit}
-                disabled={isLoading || !formData.type_of_call || isPoiBlocked || isQuantityDecreased}
-                title={isPoiBlocked ? 'Call raising is blocked due to pending cancellation payment' : (isQuantityDecreased ? 'Modification not allowed: Call quantity cannot be decreased' : '')}
-                style={isQuantityDecreased ? { backgroundColor: '#9ca3af', borderColor: '#9ca3af', cursor: 'not-allowed' } : {}}
+                disabled={isLoading || !formData.type_of_call || isPoiBlocked || isCheckingPoiBlock || Boolean(poiBlockCheckError) || isQuantityDecreased || Boolean(duplicateActiveCall)}
+                title={
+                  isPoiBlocked
+                    ? 'Call raising is blocked due to pending cancellation payment'
+                    : isCheckingPoiBlock
+                      ? 'Checking cancellation-payment status for the selected unit'
+                      : poiBlockCheckError
+                        ? poiBlockCheckError
+                    : duplicateActiveCall
+                      ? `Duplicate active call exists (${duplicateActiveCall.icNumber})`
+                      : (isQuantityDecreased ? 'Modification not allowed: Call quantity cannot be decreased' : '')
+                }
+                style={(isPoiBlocked || isCheckingPoiBlock || poiBlockCheckError || isQuantityDecreased || duplicateActiveCall)
+                  ? { backgroundColor: '#9ca3af', borderColor: '#9ca3af', cursor: 'not-allowed', opacity: 0.65 }
+                  : {}}
               >
-                {isLoading ? (isModifyMode ? 'Updating...' : 'Submitting...') : (isModifyMode ? 'Update Inspection Call' : 'Submit Inspection Call')}
+                {isLoading
+                  ? (isModifyMode ? 'Updating...' : 'Submitting...')
+                  : isCheckingPoiBlock
+                    ? 'Checking Unit Status...'
+                    : (isModifyMode ? 'Update Inspection Call' : 'Submit Inspection Call')}
               </button>
             </>
           ) : (
