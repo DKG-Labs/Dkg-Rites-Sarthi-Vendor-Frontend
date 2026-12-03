@@ -2,9 +2,16 @@
 // Allows simultaneous calls for different Units / Places of Inspection, different PO Serial Numbers,
 // or different Inspection Stages, while blocking active duplicates sharing all 4 identifying fields.
 
-const PROCESS_INSPECTION_STARTED_STATUSES = new Set([
+// Earlier call's inspection has started (any stage: RM, Process, Final): a new call for the same unit + PO serial
+// is allowed. Only pending calls (created / verified / registered / scheduled) block. Same list as the backend.
+const INSPECTION_STARTED_STATUSES = new Set([
   'INITIATE_INSPECTION',
-  'VERIFY_PO_DETAILS'
+  'VERIFY_PO_DETAILS',
+  'ENTER_SHIFT_DETAILS_AND_START_INSPECTION',
+  'PAUSE_INSPECTION_RESUME_NEXT_DAY',
+  'INSPECTION_COMPLETE_CONFIRM',
+  'GENERATE_IC',
+  'DSC_SIGN_IC'
 ]);
 
 const safeTrim = (value) => (value === undefined || value === null ? '' : String(value).trim());
@@ -67,9 +74,7 @@ export const isBlockingDuplicateStatus = (normalizedStage, icNumber, status) => 
   if (isTerminalNonBlockingStatus(upper)) {
     return false;
   }
-  const icUpper = safeUpper(icNumber);
-  const isProcess = normalizedStage === 'PROCESS' || icUpper.startsWith('EP-');
-  if (isProcess && PROCESS_INSPECTION_STARTED_STATUSES.has(upper)) {
+  if (INSPECTION_STARTED_STATUSES.has(upper)) {
     return false;
   }
   return true;
