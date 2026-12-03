@@ -1,5 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { ChevronRight } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
 import PlantDeclarationDashboard from './plantDeclaration/PlantDeclarationDashboard';
 import ProductionDeclarationDashboard from './ProductionDeclarationDashboard';
 import InventoryManagementDashboard from './inventoryManagement/InventoryManagementDashboard';
@@ -8,72 +7,20 @@ import CallsRequestedDashboard from './CallsRequestedDashboard';
 import CallsCompletedDashboard from './CallsCompletedDashboard';
 import FinanceDashboard from './FinanceDashboard';
 import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
+import MasterUpdatingDashboard from './MasterUpdatingDashboard';
 import VendorIncomingRequests from '../vendor/VendorIncomingRequests';
 import VendorFeedback from '../../components/Feedback/VendorFeedback';
 import VendorRejectionDisposal from '../../components/rejection-disposal/VendorRejectionDisposal';
 import { apiService } from '../../services/api';
+
+
 import { useLocation } from 'react-router-dom';
 
-const MODULES = [
-    { id: 'po-assigned', title: 'PO Assigned to Vendor', subtitle: 'PO status & details' },
-    { id: 'calls-requested', title: 'Requested Calls', subtitle: 'Request Inspection Call Status' },
-    { id: 'calls-completed', title: 'Completed Calls', subtitle: 'Inspection Calls & IC Download' },
-    { id: 'inventory-management', title: 'Inventory Management System', subtitle: 'Stock & consumption', underDevelopment: true },
-    { id: 'production-declaration', title: 'Production Declaration', subtitle: 'Daily production logs' },
-    { id: 'calibration-approval', title: 'Calibration & Approval', subtitle: 'Equipment validation', underDevelopment: true },
-    { id: 'payment-module', title: 'Payment Details', subtitle: 'Payment Details Updating Module' },
-    { id: 'plant-declaration', title: 'Plant Declaration', subtitle: 'Plant setup & masters' },
-    { id: 'rejection-disposal', title: 'Rejection & Disposal', subtitle: 'Rejected sleepers & scrap ledger' },
-    { id: 'finance', title: 'Finance', subtitle: 'Payments & Billings', underDevelopment: true, hidden: true },
-    { id: 'master-updating', title: 'Master Updating', subtitle: 'Resource masters', underDevelopment: true, hidden: true },
-    { id: 'requested-changes', title: 'Requested Changes', subtitle: 'Modifications from IE', hidden: true },
-    { id: 'feedback', title: 'Feedback', subtitle: 'Send feedback to Board', hidden: true }
-];
-
-const cleanPlantStr = (s) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
-
-const isPlantMatching = (callPlantId, allowedPlantList) => {
-    if (!allowedPlantList || allowedPlantList.length === 0 || !allowedPlantList[0]) return true;
-    const cleanCall = cleanPlantStr(callPlantId);
-    if (!cleanCall) return false;
-
-    return allowedPlantList.some(target => {
-        const cleanTarget = cleanPlantStr(target);
-        if (!cleanTarget) return false;
-
-        if (cleanCall === cleanTarget) return true;
-
-        if (cleanCall.includes(cleanTarget) || cleanTarget.includes(cleanCall)) {
-            const callParts = String(callPlantId).split(/[/:]/).filter(Boolean);
-            const targetParts = String(target).split(/[/:]/).filter(Boolean);
-            if (callParts.length > 1 && targetParts.length > 1) {
-                const callUnit = cleanPlantStr(callParts[callParts.length - 1]);
-                const targetUnit = cleanPlantStr(targetParts[targetParts.length - 1]);
-                return callUnit === targetUnit || callUnit.includes(targetUnit) || targetUnit.includes(callUnit);
-            }
-            return true;
-        }
-        return false;
-    });
-};
-
-const VendorDashboard = ({
-    selectedModule: controlledModule,
-    onSelectModule,
-    onCountsChange
-}) => {
+const VendorDashboard = () => {
     const location = useLocation();
-    const [internalModule, setInternalModule] = useState(() => {
-        return sessionStorage.getItem('sleeperVendorActiveModule') || location.state?.selectedModule || 'po-assigned';
+    const [selectedModule, setSelectedModule] = useState(() => {
+        return sessionStorage.getItem('sleeperVendorActiveModule') || location.state?.selectedModule || 'inventory-management';
     });
-    const selectedModule = controlledModule !== undefined ? controlledModule : internalModule;
-    const setSelectedModule = useCallback((next) => {
-        if (onSelectModule) {
-            onSelectModule(next);
-        } else {
-            setInternalModule(next);
-        }
-    }, [onSelectModule]);
 
     useEffect(() => {
         sessionStorage.setItem('sleeperVendorActiveModule', selectedModule);
@@ -84,6 +31,32 @@ const VendorDashboard = ({
     const [poCount, setPoCount] = useState(0);
     const [completedCalls, setCompletedCalls] = useState([]);
     const [completedCallsCount, setCompletedCallsCount] = useState(0);
+    const cleanPlantStr = (s) => String(s || '').replace(/[^a-zA-Z0-9]/g, '').toLowerCase();
+
+    const isPlantMatching = (callPlantId, allowedPlantList) => {
+        if (!allowedPlantList || allowedPlantList.length === 0 || !allowedPlantList[0]) return true;
+        const cleanCall = cleanPlantStr(callPlantId);
+        if (!cleanCall) return false;
+
+        return allowedPlantList.some(target => {
+            const cleanTarget = cleanPlantStr(target);
+            if (!cleanTarget) return false;
+
+            if (cleanCall === cleanTarget) return true;
+
+            if (cleanCall.includes(cleanTarget) || cleanTarget.includes(cleanCall)) {
+                const callParts = String(callPlantId).split(/[/:]/).filter(Boolean);
+                const targetParts = String(target).split(/[/:]/).filter(Boolean);
+                if (callParts.length > 1 && targetParts.length > 1) {
+                    const callUnit = cleanPlantStr(callParts[callParts.length - 1]);
+                    const targetUnit = cleanPlantStr(targetParts[targetParts.length - 1]);
+                    return callUnit === targetUnit || callUnit.includes(targetUnit) || targetUnit.includes(callUnit);
+                }
+                return true;
+            }
+            return false;
+        });
+    };
 
     const getEffectivePlantId = () => {
         const sessionPlant = sessionStorage.getItem('plantId');
@@ -100,7 +73,7 @@ const VendorDashboard = ({
         return '';
     };
 
-    const fetchInitialCounts = useCallback(async () => {
+    const fetchInitialCounts = async () => {
         try {
             const userId = sessionStorage.getItem('userId') || 118;
             const plantId = getEffectivePlantId();
@@ -167,40 +140,46 @@ const VendorDashboard = ({
                 ? combinedCompleted.filter(item => isPlantMatching(item.plantId, [plantId]))
                 : combinedCompleted;
 
-            const nextPoCount = posData?.length || 0;
-            const nextRequestedCount = activeRequestedCalls.length;
-            const nextCompletedCount = filteredCompleted.length;
-
             setInspectionCalls(activeRequestedCalls);
-            setPoCount(nextPoCount);
+            setPoCount(posData?.length || 0);
             setCompletedCalls(filteredCompleted);
-            setCompletedCallsCount(nextCompletedCount);
-
-            if (onCountsChange) {
-                onCountsChange({
-                    poCount: nextPoCount,
-                    requestedCount: nextRequestedCount,
-                    completedCount: nextCompletedCount
-                });
-            }
+            setCompletedCallsCount(filteredCompleted.length);
         } catch (err) {
-            console.error('Failed to fetch dashboard counts', err);
+            console.error("Failed to fetch dashboard counts", err);
         }
-    }, [onCountsChange]);
+    };
 
     useEffect(() => {
         fetchInitialCounts();
-    }, [fetchInitialCounts]);
+    }, []);
 
     /** Called by RaiseInspectionCallForm → PoAssignedDashboard → here */
-    const handleSubmitInspectionCall = async () => {
+    const handleSubmitInspectionCall = async (newCall) => {
         // Fetch fresh data from server to ensure card count and list are in sync
         await fetchInitialCounts();
         // Switch to Requested Calls tab
         setSelectedModule('calls-requested');
     };
 
-    const activeModuleMeta = MODULES.find((m) => m.id === selectedModule) || MODULES[0];
+    // Pending = only "Pending for verification" status calls
+    const pendingCount = inspectionCalls.filter(c => c.status === 'Pending for verification').length;
+
+    const modules = [
+        { id: 'po-assigned', title: 'PO Assigned to Vendor', subtitle: 'PO status & details', icon: '📦' },
+        { id: 'calls-requested', title: 'Requested Calls', subtitle: 'Request Inspection Call Status', count: inspectionCalls.length },
+        { id: 'calls-completed', title: 'Completed Calls', subtitle: 'Inspection Calls & IC Download', count: completedCallsCount },
+        { id: 'inventory-management', title: 'Inventory Management System', subtitle: 'Stock & consumption', icon: '📦', underDevelopment: true },
+        { id: 'production-declaration', title: 'Production Declaration', subtitle: 'Daily production logs', icon: '📝' },
+        { id: 'calibration-approval', title: 'Calibration & Approval', subtitle: 'Equipment validation', icon: '⚖️', underDevelopment: true },
+        { id: 'payment-module', title: 'Payment Details', subtitle: 'Payment Details Updating Module', icon: '💳' },
+        { id: 'plant-declaration', title: 'Plant Declaration', subtitle: 'Plant setup & masters', icon: '🏗️' },
+        { id: 'rejection-disposal', title: 'Rejection & Disposal', subtitle: 'Rejected sleepers & scrap ledger', icon: '🗑️' },
+        { id: 'finance', title: 'Finance', subtitle: 'Payments & Billings', icon: '💰', underDevelopment: true, hidden: true },
+        { id: 'master-updating', title: 'Master Updating', subtitle: 'Resource masters', icon: '🔄', underDevelopment: true, hidden: true },
+        { id: 'requested-changes', title: 'Requested Changes', subtitle: 'Modifications from IE', icon: '🔔', hidden: true },
+        { id: 'feedback', title: 'Feedback', subtitle: 'Send feedback to Board', icon: '💬', hidden: true }
+    ];
+
 
     const renderContent = () => {
         const currentPlantId = getEffectivePlantId();
@@ -225,7 +204,7 @@ const VendorDashboard = ({
                 return <PaymentDetailsDashboard plantId={currentPlantId} vendorCode={sessionStorage.getItem('vendorCode')} />;
             case 'finance':
                 return <FinanceDashboard inspectionCalls={inspectionCalls} />;
-            case 'feedback': {
+            case 'feedback':
                 const sleeperUser = {
                     userId: sessionStorage.getItem('userId'),       // numeric DB id (e.g. "183") → used for API calls
                     vendorCode: sessionStorage.getItem('vendorCode'), // e.g. ":41647" → used for display
@@ -233,62 +212,142 @@ const VendorDashboard = ({
                     userName: sessionStorage.getItem('vendorCode'),
                     roleName: 'Sleeper Vendor'
                 };
+
                 return <VendorFeedback currentUser={sleeperUser} productContext="Sleeper Vendor" />;
-            }
-            default:
                 return (
-                    <div style={{ textAlign: 'center', padding: '80px 24px', color: '#64748b', background: '#fff', borderRadius: '14px', border: '1px dashed #cbd5e1' }}>
-                        <div style={{ fontSize: '2rem', marginBottom: '12px' }}>🏗️</div>
-                        <h3 style={{ marginBottom: '6px', color: '#0f172a' }}>{activeModuleMeta?.title}</h3>
-                        <p style={{ fontSize: '13.5px' }}>This module is currently under development.</p>
+                    <div style={{ textAlign: 'center', padding: '100px 0', color: '#94a3b8', background: '#fff', borderRadius: '16px', border: '1px dashed #cbd5e1' }}>
+                        <div style={{ fontSize: '2rem', marginBottom: '16px' }}>🏗️</div>
+                        <h3>{modules.find(m => m.id === selectedModule)?.title}</h3>
+                        <p>This module is currently under development.</p>
                     </div>
                 );
         }
     };
 
     return (
-        <div className="dashboard-container" style={{ padding: 0, background: 'transparent', minHeight: 'auto' }}>
-            <div className="vshell-context-bar">
-                <div className="vshell-breadcrumb">
-                    <span className="vshell-breadcrumb-root">Sleeper Vendor</span>
-                    <span className="vshell-breadcrumb-sep">
-                        <ChevronRight size={14} />
-                    </span>
-                    <span className="vshell-breadcrumb-current">{activeModuleMeta.title}</span>
-                    {activeModuleMeta.subtitle && (
-                        <span className="vshell-breadcrumb-desc">{activeModuleMeta.subtitle}</span>
-                    )}
-                </div>
-
-                <div className="vshell-quick-pills">
-                    <button
-                        type="button"
-                        onClick={() => setSelectedModule('po-assigned')}
-                        className={`vshell-quick-pill ${selectedModule === 'po-assigned' ? 'active' : ''}`}
-                    >
-                        <span>PO Assigned</span>
-                        <span className="vshell-quick-pill-count">{poCount}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setSelectedModule('calls-requested')}
-                        className={`vshell-quick-pill ${selectedModule === 'calls-requested' ? 'active' : ''}`}
-                    >
-                        <span>Requested Calls</span>
-                        <span className="vshell-quick-pill-count">{inspectionCalls.length}</span>
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setSelectedModule('calls-completed')}
-                        className={`vshell-quick-pill ${selectedModule === 'calls-completed' ? 'active' : ''}`}
-                    >
-                        <span>Completed Calls</span>
-                        <span className="vshell-quick-pill-count">{completedCallsCount}</span>
-                    </button>
+        <div className="dashboard-container" style={{ padding: '0px 20px 20px', background: '#f8fafc', minHeight: '100vh' }}>
+            <div style={{
+                background: 'white',
+                borderRadius: '12px',
+                padding: '14px',
+                marginBottom: '16px',
+                border: '1px solid #e2e8f0',
+                boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+            }}>
+                <div style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(4, 1fr)',
+                    gap: '10px'
+                }}>
+                    {modules.map(mod => (
+                        <div
+                            key={mod.id}
+                            onClick={() => setSelectedModule(mod.id)}
+                            style={{
+                                background: selectedModule === mod.id ? '#f0f7ff' : '#ffffff',
+                                border: `1px solid ${selectedModule === mod.id ? '#3b82f6' : '#e5e7eb'}`,
+                                borderRadius: '10px',
+                                padding: '10px 12px',
+                                cursor: 'pointer',
+                                transition: 'all 0.2s ease',
+                                display: mod.hidden ? 'none' : 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                minHeight: '68px',
+                                height: 'auto',
+                                width: '100%',
+                                boxSizing: 'border-box',
+                                boxShadow: selectedModule === mod.id ? '0 0 0 1px #3b82f6' : 'none'
+                            }}
+                        >
+                            <div style={{
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '2px',
+                                flex: 1,
+                                minWidth: 0
+                            }}>
+                                <span style={{
+                                    fontWeight: '700',
+                                    fontSize: '13px',
+                                    color: selectedModule === mod.id ? '#1e40af' : '#111827',
+                                    lineHeight: '1.2',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                }}>
+                                    {mod.title}
+                                </span>
+                                <span style={{
+                                    fontSize: '10px',
+                                    color: selectedModule === mod.id ? '#3b82f6' : '#6b7280',
+                                    fontWeight: '500',
+                                    lineHeight: '1.1',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                }}>
+                                    {mod.subtitle}
+                                </span>
+                                {mod.underDevelopment && (
+                                    <span style={{
+                                        alignSelf: 'flex-start',
+                                        background: selectedModule === mod.id ? '#fffbeb' : '#fffbeb',
+                                        color: '#b45309',
+                                        border: '1px solid #fde68a',
+                                        borderRadius: '4px',
+                                        fontSize: '8.5px',
+                                        fontWeight: '800',
+                                        padding: '2px 6px',
+                                        marginTop: '4px',
+                                        textTransform: 'uppercase',
+                                        letterSpacing: '0.03em',
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: '4px',
+                                        lineHeight: '1'
+                                    }}>
+                                        <span style={{ display: 'inline-block', width: '4px', height: '4px', borderRadius: '50%', background: '#b45309' }}></span>
+                                        Under Development
+                                    </span>
+                                )}
+                            </div>
+                            <div style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                marginLeft: '6px'
+                            }}>
+                                {mod.count !== undefined ? (
+                                    <span style={{
+                                        fontSize: '28px',
+                                        fontWeight: '800',
+                                        color: selectedModule === mod.id ? '#2563eb' : '#000000',
+                                        lineHeight: '1'
+                                    }}>
+                                        {mod.count}
+                                    </span>
+                                ) : (
+                                    <div style={{
+                                        fontSize: '18px',
+                                        lineHeight: '1.2',
+                                        background: mod.id === 'calibration-approval' ? '#3b82f6' : 'transparent',
+                                        padding: mod.id === 'calibration-approval' ? '6px' : '0',
+                                        borderRadius: '4px',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'center'
+                                    }}>
+                                        {mod.icon}
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    ))}
                 </div>
             </div>
 
-            <div className="fade-in">
+            <div className="fade-in" style={{ marginTop: '16px' }}>
                 {renderContent()}
             </div>
         </div>

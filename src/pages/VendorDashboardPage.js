@@ -1,17 +1,6 @@
 // src/pages/VendorDashboardPage.js
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import {
-  Package,
-  Send,
-  CheckCircle2,
-  Boxes,
-  Scale,
-  CreditCard,
-  Repeat,
-  Building2,
-  MessageSquare
-} from 'lucide-react';
-import VendorPortalLayout from '../components/vendor/VendorPortalLayout';
+import Tabs from '../components/Tabs';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import { InstrumentForm } from '../components/CalibrationForms';
@@ -2925,92 +2914,66 @@ const VendorDashboardPage = ({ onBack }) => {
   const pendingRequests = requestedCalls.length;
   const completedCallsCount = completedCalls.length;
 
-  // Grouped Side-Nav sections for ERC Vendor Portal (synchronized across ERC, Sleeper & Railpad)
-  const sidebarSections = useMemo(() => [
+  // Primary tabs with counts (displayed in a box)
+  const primaryTabs = [
     {
-      label: 'Orders & Calls',
-      items: [
-        {
-          id: 'po-assigned',
-          label: 'PO Assigned',
-          subtitle: 'POs assigned to vendor with status',
-          icon: Package,
-          count: totalPOs
-        },
-        {
-          id: 'requested-calls',
-          label: 'Requested Calls',
-          subtitle: 'Request Inspection Call Status',
-          icon: Send,
-          count: pendingRequests
-        },
-        {
-          id: 'completed-calls',
-          label: 'Completed Calls',
-          subtitle: 'Inspection Calls & IC Download',
-          icon: CheckCircle2,
-          count: completedCallsCount
-        }
-      ]
+      id: 'po-assigned',
+      label: 'PO Assigned',
+      description: 'POs assigned to vendor with status',
+      count: totalPOs
     },
     {
-      label: 'Inventory & Quality',
-      items: [
-        {
-          id: 'inventory-entry',
-          label: 'Inventory Management',
-          subtitle: 'New inventory entry & stock',
-          icon: Boxes
-        },
-        {
-          id: 'calibration-approval',
-          label: 'Calibration & Approval',
-          subtitle: 'Instruments, approvals & gauges',
-          icon: Scale
-        }
-      ]
+      id: 'requested-calls',
+      label: 'Requested Calls',
+      description: 'Request Inspection Call Status',
+      count: pendingRequests
     },
     {
-      label: 'Finance, Masters & Support',
-      items: [
-        {
-          id: 'payment-module',
-          label: 'Payment Details',
-          subtitle: 'Payment details updating module',
-          icon: CreditCard
-        },
-        {
-          id: 'material-diversion',
-          label: 'Material Diversion',
-          subtitle: 'ERC material diversion & basket',
-          icon: Repeat
-        },
-        {
-          id: 'master-updating',
-          label: 'Master Updating',
-          subtitle: 'Place / Factory / Contractor',
-          icon: Building2
-        },
-        {
-          id: 'feedback-system',
-          label: 'Feedback System',
-          subtitle: 'View and rectify discrepancies',
-          icon: MessageSquare
-        }
-      ]
+      id: 'completed-calls',
+      label: 'Completed Calls',
+      description: 'Inspection Calls & IC Download',
+      count: completedCallsCount
     }
-  ], [totalPOs, pendingRequests, completedCallsCount]);
+  ];
 
-  const quickStats = useMemo(() => [
-    { id: 'po-assigned', label: 'PO Assigned', count: totalPOs },
-    { id: 'requested-calls', label: 'Requested Calls', count: pendingRequests },
-    { id: 'completed-calls', label: 'Completed Calls', count: completedCallsCount }
-  ], [totalPOs, pendingRequests, completedCallsCount]);
-
-  const handleSidebarSelect = useCallback((tabId) => {
-    setSelectedCallForAnnexure(null);
-    setActiveTab(tabId);
-  }, []);
+  // Secondary tabs (displayed below)
+  const secondaryTabs = [
+    {
+      id: 'inventory-entry',
+      label: 'New Inventory Entry',
+      description: 'Inventory Management System'
+    },
+    {
+      id: 'calibration-approval',
+      label: 'Calibration & Approval',
+      description: 'Instruments, Approvals & Gauges management'
+    },
+    // {
+    //   id: 'raise-call',
+    //   label: 'Raising Inspection Call',
+    //   description: 'Auto-fetched PO Data & call details'
+    // },
+    {
+      id: 'payment-module',
+      label: 'Payment Details',
+      description: 'Payment Details Updating Module'
+    },
+    {
+      id: 'master-updating',
+      label: 'Master Updating',
+      description: 'Place / Factory / Contractor / Manufacturer'
+    },
+    {
+      id: 'material-diversion',
+      label: 'Material Diversion',
+      description: 'ERC Material Diversion & Basket Management'
+    },
+    {
+      id: 'feedback-system',
+      label: 'Feedback System',
+      description: 'View and rectify discrepancies'
+    }
+  ];
 
 
   // ============ MASTER ENTRIES HANDLERS ============
@@ -4535,30 +4498,11 @@ const VendorDashboardPage = ({ onBack }) => {
   };
 
   if (selectedCallForAnnexure) {
-    return (
-      <VendorPortalLayout
-        sections={sidebarSections}
-        activeId={activeTab}
-        onSelect={handleSidebarSelect}
-        quickStats={quickStats}
-        portalBadge="ERC"
-        portalName="ERC Vendor"
-      >
-        <AnnexurePage selectedCall={selectedCallForAnnexure} onBack={() => setSelectedCallForAnnexure(null)} />
-      </VendorPortalLayout>
-    );
+    return <AnnexurePage selectedCall={selectedCallForAnnexure} onBack={() => setSelectedCallForAnnexure(null)} />;
   }
 
   return (
-    <VendorPortalLayout
-      sections={sidebarSections}
-      activeId={activeTab}
-      onSelect={handleSidebarSelect}
-      quickStats={quickStats}
-      portalBadge="ERC"
-      portalName="ERC Vendor"
-    >
-      <div className="page-container vendor-page" style={{ paddingBottom: 0 }}>
+    <div className="page-container vendor-page">
       {pdfGenerating && (
         <AnnexureLoader
           title={pdfGeneratingText.title}
@@ -4632,8 +4576,22 @@ const VendorDashboardPage = ({ onBack }) => {
         </div>
       </div> */}
 
+      {/* Primary Tabs - Overview Stats in a Box */}
+      <div className="primary-tabs-wrapper">
+        {/* <div className="primary-tabs-header">
+          <h3 className="primary-tabs-title">Quick Overview</h3>
+          <span className="primary-tabs-subtitle">Monitor your POs and inspection calls at a glance</span>
+        </div> */}
+        <Tabs tabs={primaryTabs} activeTab={activeTab} onChange={setActiveTab} />
+      </div>
+
+      {/* Secondary Tabs - Other Modules */}
+      <div className="secondary-tabs-wrapper">
+        <Tabs tabs={secondaryTabs} activeTab={activeTab} onChange={setActiveTab} />
+      </div>
+
       {/* Tab content */}
-      <div className="card vendor-tab-card" style={{ marginTop: 0 }}>
+      <div className="card vendor-tab-card">
         <div className="card-body">
           {/* 1. PO Assigned */}
           {activeTab === 'po-assigned' && (
@@ -8002,8 +7960,7 @@ const VendorDashboardPage = ({ onBack }) => {
           </div>
         </div>
       )}
-      </div>
-    </VendorPortalLayout>
+    </div>
   );
 };
 

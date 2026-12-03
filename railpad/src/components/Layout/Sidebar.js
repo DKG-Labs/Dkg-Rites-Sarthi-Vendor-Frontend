@@ -1,125 +1,65 @@
 import React from 'react';
-import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
-const Sidebar = ({
-    sections = [],
-    activeItem,
-    onItemClick,
-    isOpen,
-    isCollapsed,
-    onToggleCollapse,
-    onCloseMobile,
-    portalBadge = 'RP',
-    portalName = 'Railpad Vendor',
-    footerTitle = 'Railpad Vendor',
-    footerSubtitle = 'SARTHI Vendor Portal'
-}) => {
+const Sidebar = ({ activeItem, onItemClick, isOpen, expanded, onMouseEnter, onMouseLeave, onClick }) => {
+    const menuSections = [
+        {
+            label: 'Rail Pad Vendor',
+            items: [
+                { id: 'Vendor', label: 'Dashboard', icon: 'RP' },
+                { id: 'PlantDeclaration', label: 'Plant Declaration', icon: 'PD' },
+            ]
+        }
+    ];
+
     return (
         <aside
-            className={`vshell-sidebar ${isCollapsed ? 'collapsed' : ''} ${isOpen ? 'mobile-open' : ''}`}
-            aria-label={`${portalName} Navigation`}
+            className={`sidebar-root ${isOpen ? 'open' : ''} ${expanded ? 'expanded' : ''}`}
+            onMouseEnter={onMouseEnter}
+            onMouseLeave={onMouseLeave}
+            onClick={onClick}
         >
-            <div className="vshell-sidebar-header">
-                <div className="vshell-portal-brand">
-                    <span className="vshell-portal-badge">{portalBadge}</span>
-                    {!isCollapsed && (
-                        <div className="vshell-portal-meta">
-                            <span className="vshell-portal-title">{portalName}</span>
-                        </div>
-                    )}
-                </div>
-
-                <button
-                    type="button"
-                    className="vshell-collapse-btn"
-                    onClick={onToggleCollapse}
-                    title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                    aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-                >
-                    {isCollapsed ? <ChevronRight size={15} /> : <ChevronLeft size={15} />}
-                </button>
-
-                <button
-                    type="button"
-                    className="vshell-mobile-close-btn"
-                    onClick={onCloseMobile}
-                    aria-label="Close navigation menu"
-                >
-                    <X size={16} />
-                </button>
+            <div className="sidebar-header">
+                <h2 className="sidebar-logo">SARTHI</h2>
+                <span style={{ fontSize: '10px', color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px', marginTop: '4px', display: 'block' }}>Rites Ltd.</span>
             </div>
 
-            <nav className="vshell-sidebar-nav">
-                {sections.map((section, sIdx) => (
-                    <div key={section.label || sIdx} className="vshell-section">
-                        {isCollapsed ? (
-                            sIdx > 0 && <div className="vshell-section-divider" />
-                        ) : (
-                            <div className="vshell-section-label">{section.label}</div>
-                        )}
-
-                        {section.items.map((item) => {
-                            const Icon = item.icon;
-                            const isActive = activeItem === item.id;
-                            return (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    onClick={() => onItemClick(item.id)}
-                                    className={`vshell-nav-item ${isActive ? 'active' : ''}`}
-                                    title={
-                                        isCollapsed
-                                            ? `${item.label}${item.subtitle ? ` — ${item.subtitle}` : ''}`
-                                            : item.subtitle || item.label
-                                    }
-                                >
-                                    <span className="vshell-nav-icon">
-                                        {Icon && <Icon size={17} strokeWidth={2.1} />}
-                                        {isCollapsed && item.count !== undefined && (
-                                            <span className="vshell-nav-micro-count">{item.count}</span>
-                                        )}
-                                    </span>
-
-                                    {!isCollapsed && (
-                                        <>
-                                            <span className="vshell-nav-text">
-                                                <span className="vshell-nav-title">{item.label}</span>
-                                                {item.subtitle && (
-                                                    <span className="vshell-nav-sub">{item.subtitle}</span>
-                                                )}
-                                            </span>
-
-                                            <span className="vshell-nav-right">
-                                                {item.underDevelopment && (
-                                                    <span className="vshell-nav-dev">Dev</span>
-                                                )}
-                                                {item.count !== undefined && (
-                                                    <span className="vshell-nav-count">{item.count}</span>
-                                                )}
-                                            </span>
-                                        </>
-                                    )}
-                                </button>
-                            );
-                        })}
+            <nav className="sidebar-nav">
+                {menuSections.map((section, sidx) => (
+                    <div key={sidx} className="menu-section">
+                        <div className="menu-section-label">{section.label}</div>
+                        {section.items.map((item) => (
+                            <div
+                                key={item.id}
+                                onClick={(e) => {
+                                    e.stopPropagation();
+                                    onItemClick(item.id);
+                                }}
+                                className={`menu-item ${activeItem === item.id ? 'active' : ''}`}
+                                style={{ display: 'flex', alignItems: 'center', gap: '16px' }}
+                            >
+                                <span className="menu-icon" style={{
+                                    fontSize: '0.6rem',
+                                    minWidth: '28px',
+                                    height: '28px',
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    background: activeItem === item.id ? '#338691' : '#f1f5f9',
+                                    color: activeItem === item.id ? 'white' : '#64748b',
+                                    borderRadius: '6px',
+                                    fontWeight: '700',
+                                    border: `1px solid ${activeItem === item.id ? '#338691' : '#e2e8f0'}`
+                                }}>
+                                    {item.icon}
+                                </span>
+                                <span className="menu-label">{item.label}</span>
+                            </div>
+                        ))}
                     </div>
                 ))}
             </nav>
 
-            <div className="vshell-sidebar-footer">
-                {isCollapsed ? (
-                    <span className="vshell-footer-label" title={footerSubtitle || portalName}>
-                        {portalBadge}
-                    </span>
-                ) : (
-                    <>
-                        <span className="vshell-footer-label" title={footerTitle}>
-                            {footerTitle}
-                        </span>
-                        <span title={footerSubtitle}>{footerSubtitle}</span>
-                    </>
-                )}
-            </div>
+
         </aside>
     );
 };

@@ -1,19 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
-import {
-  Package,
-  Send,
-  CheckCircle2,
-  Factory,
-  Boxes,
-  Scale,
-  CreditCard,
-  Building2,
-  Trash2
-} from 'lucide-react';
 import MainLayout from './components/Layout/MainLayout.js';
 import VendorDashboard from './pages/sleeperGeneral/VendorDashboard.jsx';
 import VendorLogin from './pages/sleeperGeneral/VendorLogin.jsx';
+import VendorIncomingRequests from './pages/vendor/VendorIncomingRequests.jsx';
 import VendorEditRequest from './pages/vendor/VendorEditRequest.jsx';
 import VersionUpdateBanner from './components/common/VersionUpdateBanner';
 import SessionExpiryModal from './components/common/SessionExpiryModal';
@@ -25,72 +15,6 @@ const AppInner = ({ onLogout, onLogin, isAuthenticated }) => {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [selectedModule, setSelectedModule] = useState(() => {
-    return location.state?.selectedModule || sessionStorage.getItem('sleeperVendorActiveModule') || 'po-assigned';
-  });
-  const [moduleCounts, setModuleCounts] = useState({ poCount: 0, requestedCount: 0, completedCount: 0 });
-
-  useEffect(() => {
-    sessionStorage.setItem('sleeperVendorActiveModule', selectedModule);
-  }, [selectedModule]);
-
-  const menuSections = useMemo(() => [
-    {
-      label: 'Orders & Calls',
-      items: [
-        {
-          id: 'po-assigned',
-          label: 'PO Assigned',
-          subtitle: 'PO status & details',
-          icon: Package,
-          count: moduleCounts.poCount
-        },
-        {
-          id: 'calls-requested',
-          label: 'Requested Calls',
-          subtitle: 'Request Inspection Call Status',
-          icon: Send,
-          count: moduleCounts.requestedCount
-        },
-        {
-          id: 'calls-completed',
-          label: 'Completed Calls',
-          subtitle: 'Inspection Calls & IC Download',
-          icon: CheckCircle2,
-          count: moduleCounts.completedCount
-        }
-      ]
-    },
-    {
-      label: 'Production & Quality',
-      items: [
-        { id: 'production-declaration', label: 'Production Declaration', subtitle: 'Daily production logs', icon: Factory },
-        {
-          id: 'inventory-management',
-          label: 'Inventory Management',
-          subtitle: 'Stock & consumption',
-          icon: Boxes,
-          underDevelopment: true
-        },
-        {
-          id: 'calibration-approval',
-          label: 'Calibration & Approval',
-          subtitle: 'Equipment validation',
-          icon: Scale,
-          underDevelopment: true
-        }
-      ]
-    },
-    {
-      label: 'Finance, Plant & Scrap',
-      items: [
-        { id: 'payment-module', label: 'Payment Details', subtitle: 'Payment Details Updating Module', icon: CreditCard },
-        { id: 'plant-declaration', label: 'Plant Declaration', subtitle: 'Plant setup & masters', icon: Building2 },
-        { id: 'rejection-disposal', label: 'Rejection & Disposal', subtitle: 'Rejected sleepers & scrap ledger', icon: Trash2 }
-      ]
-    }
-  ], [moduleCounts]);
-
   if (!isAuthenticated) {
     return (
       <>
@@ -100,44 +24,29 @@ const AppInner = ({ onLogout, onLogin, isAuthenticated }) => {
     );
   }
 
+  const getActiveItem = () => {
+    if (!location || !location.pathname) return 'Vendor';
+    const path = location.pathname;
+    if (path === '/' || path === '') return 'Vendor';
+    return 'Vendor';
+  };
+
   const handleItemClick = (id) => {
-    setSelectedModule(id);
-    if (location.pathname !== '/') {
-      navigate('/');
-    }
+    if (id === 'Vendor') navigate('/');
   };
 
   return (
     <MainLayout
-      sections={menuSections}
-      activeItem={selectedModule}
+      activeItem={getActiveItem()}
       onItemClick={handleItemClick}
       onLogout={onLogout}
     >
       <VersionUpdateBanner />
       <SessionExpiryModal />
       <Routes>
-        <Route
-          path="/"
-          element={
-            <VendorDashboard
-              selectedModule={selectedModule}
-              onSelectModule={setSelectedModule}
-              onCountsChange={setModuleCounts}
-            />
-          }
-        />
+        <Route path="/" element={<VendorDashboard />} />
         <Route path="/vendor/edit/:moduleId/:requestId/:workflowTransitionId" element={<VendorEditRequest />} />
-        <Route
-          path="*"
-          element={
-            <VendorDashboard
-              selectedModule={selectedModule}
-              onSelectModule={setSelectedModule}
-              onCountsChange={setModuleCounts}
-            />
-          }
-        />
+        <Route path="*" element={<VendorDashboard />} />
       </Routes>
     </MainLayout>
   );

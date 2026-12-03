@@ -45,7 +45,7 @@ const RailpadHost = () => {
         : `/railpad/index.html?${buildParams()}`;
 
     return (
-        <div style={{ width: '100%', height: '100vh', minHeight: '100dvh', overflow: 'hidden', border: 'none' }}>
+        <div style={{ width: '100%', height: 'calc(100vh - 64px)', overflow: 'hidden', border: 'none' }}>
             <iframe
                 src={railpadUrl}
                 title="Railpad Dashboard"

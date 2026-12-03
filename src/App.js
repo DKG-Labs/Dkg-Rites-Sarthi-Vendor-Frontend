@@ -102,8 +102,6 @@ const App = () => {
         <SleeperVendorHost />
       ) : isRailPadRole ? (
         <RailpadHost />
-      ) : currentPage === 'vendor-dashboard' ? (
-        <VendorDashboardPage onBack={handleBackToLanding} />
       ) : (
         <div>
           <Header setIsSidebarOpen={setIsSidebarOpen} />
