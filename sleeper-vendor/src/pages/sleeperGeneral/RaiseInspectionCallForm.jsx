@@ -274,7 +274,10 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
             raisedBadSleepersDisplay: raisedBadDisplay,
             goodSleepersData: goodList,
             badSleepersData: badList,
-            plantId: b.plantId
+            plantId: b.plantId,
+            // Whole lot rejected after a failed test (from the backend): offered only as rejected sleepers
+            lotRejected: b.lotRejected === true,
+            lotRejectionReason: b.lotRejectionReason || ''
         };
     };
 
@@ -521,6 +524,12 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
                             goodSelected: selectedIds,
                             batchTouched: true
                         };
+                    } else if (matchingBatch.lotRejected && (eb.badSleepers || []).length > 0) {
+                        // A rejected lot carried by this call (bad sleepers only) stays included
+                        initialSelections[key] = {
+                            goodSelected: new Set(),
+                            batchTouched: true
+                        };
                     }
                 }
             });
@@ -614,6 +623,15 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
                 batchTouched: true
             }
         }));
+    };
+
+    // Rejected lot: include / exclude all its (not yet offered) sleepers as rejected; it has no good sleepers
+    const handleToggleRejectedLot = (batchKey, batch) => {
+        if (!batch || !batch.lotRejected || (batch.badSleepersEligible || 0) === 0) return;
+        setBatchSelections(prev => {
+            const included = prev[batchKey]?.batchTouched || false;
+            return { ...prev, [batchKey]: { goodSelected: new Set(), batchTouched: !included } };
+        });
     };
 
     const handleClearBatch = (batchKey) => {
@@ -1147,6 +1165,19 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
                                             <div style={{ fontSize: 11, color: '#7c3aed', marginTop: 1, fontWeight: 600 }}>
                                                 Type: {batch.castedAsType}
                                             </div>
+                                            {batch.lotRejected && (
+                                                <div
+                                                    title={batch.lotRejectionReason || undefined}
+                                                    style={{
+                                                        display: 'inline-flex', alignItems: 'center', gap: 4,
+                                                        marginTop: 4, padding: '2px 7px', borderRadius: 10,
+                                                        background: '#fef2f2', border: '1px solid #fecaca',
+                                                        fontSize: 10, fontWeight: 700, color: '#991b1b'
+                                                    }}
+                                                >
+                                                    LOT REJECTED – all sleepers rejected{batch.lotRejectionReason ? ` (${batch.lotRejectionReason})` : ''}
+                                                </div>
+                                            )}
                                             {/* Discrepancy warning: uninspected sleepers detected */}
                                             {batch.totalCasted > (batch.goodSleepers || 0) + (batch.badSleepers || 0) && (
                                                 <div
@@ -1205,6 +1236,22 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
 
                                         {/* Actions */}
                                         <div style={{ display: 'flex', gap: 6, flexWrap: 'nowrap' }}>
+                                            {batch.lotRejected ? (
+                                            <button
+                                                disabled={(batch.badSleepersEligible || 0) === 0}
+                                                onClick={() => handleToggleRejectedLot(batchKey, batch)}
+                                                title="Offer every sleeper of this rejected lot as rejected"
+                                                style={{
+                                                    padding: '6px 12px', borderRadius: 20, fontSize: 11,
+                                                    fontWeight: 700, border: 'none', transition: 'all 0.2s', whiteSpace: 'nowrap',
+                                                    cursor: (batch.badSleepersEligible || 0) === 0 ? 'not-allowed' : 'pointer',
+                                                    background: isActive ? '#dc2626' : ((batch.badSleepersEligible || 0) === 0 ? '#f1f5f9' : '#fef2f2'),
+                                                    color: isActive ? '#fff' : ((batch.badSleepersEligible || 0) === 0 ? '#94a3b8' : '#dc2626')
+                                                }}
+                                            >
+                                                {isActive ? `✓ Included (${batch.badSleepersEligible})` : `Include Rejected (${batch.badSleepersEligible || 0})`}
+                                            </button>
+                                            ) : (
                                             <button
                                                 disabled={eligible === 0}
                                                 onClick={() => allGoodOffered ? handleClearBatch(batchKey) : handleOfferAllGood(batchKey, batch)}
@@ -1218,6 +1265,7 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
                                             >
                                                 {allGoodOffered ? '✓ All Offered' : 'Offer All'}
                                             </button>
+                                            )}
                                             <button
                                                 onClick={() => handleToggleExpand(batchKey)}
                                                 style={{
@@ -1567,7 +1615,10 @@ const RaiseInspectionCallForm = ({ srItem, poNo, onClose, onSubmitInspectionCall
                                 };
                                 
                                 for (const [batchKey, selection] of Object.entries(batchSelections)) {
-                                    if (selection && selection.goodSelected && selection.goodSelected.size > 0) {
+                                    // A rejected lot has no good sleepers: it is sent when included (bad sleepers only)
+                                    const isIncludedRejectedLot = !!selection && selection.batchTouched
+                                        && batches.some(b => b.batchKey === batchKey && b.lotRejected);
+                                    if (selection && ((selection.goodSelected && selection.goodSelected.size > 0) || isIncludedRejectedLot)) {
                                         const batch = batches.find(b => b.batchKey === batchKey);
                                         if (!batch) {
                                             console.warn("Could not match batch for key:", batchKey);
