@@ -8,6 +8,7 @@ import CallsCompletedDashboard from './CallsCompletedDashboard';
 import FinanceDashboard from './FinanceDashboard';
 import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
 import MasterUpdatingDashboard from './MasterUpdatingDashboard';
+import SleeperCalibrationRegistration from './calibration/SleeperCalibrationRegistration';
 import VendorIncomingRequests from '../vendor/VendorIncomingRequests';
 import VendorFeedback from '../../components/Feedback/VendorFeedback';
 import VendorRejectionDisposal from '../../components/rejection-disposal/VendorRejectionDisposal';
@@ -170,7 +171,7 @@ const VendorDashboard = () => {
         { id: 'calls-completed', title: 'Completed Calls', subtitle: 'Inspection Calls & IC Download', count: completedCallsCount },
         { id: 'inventory-management', title: 'Inventory Management System', subtitle: 'Stock & consumption', icon: '📦', underDevelopment: true },
         { id: 'production-declaration', title: 'Production Declaration', subtitle: 'Daily production logs', icon: '📝' },
-        { id: 'calibration-approval', title: 'Calibration & Approval', subtitle: 'Equipment validation', icon: '⚖️', underDevelopment: true },
+        { id: 'calibration-approval', title: 'Calibration & Approval', subtitle: 'Instruments, Approvals & Gauges', icon: '⚖️' },
         { id: 'payment-module', title: 'Payment Details', subtitle: 'Payment Details Updating Module', icon: '💳' },
         { id: 'plant-declaration', title: 'Plant Declaration', subtitle: 'Plant setup & masters', icon: '🏗️' },
         { id: 'rejection-disposal', title: 'Rejection & Disposal', subtitle: 'Rejected sleepers & scrap ledger', icon: '🗑️' },
@@ -190,6 +191,8 @@ const VendorDashboard = () => {
                 return <PlantDeclarationDashboard />;
             case 'production-declaration':
                 return <ProductionDeclarationDashboard />;
+            case 'calibration-approval':
+                return <SleeperCalibrationRegistration />;
             case 'rejection-disposal':
                 return <VendorRejectionDisposal />;
             case 'inventory-management':

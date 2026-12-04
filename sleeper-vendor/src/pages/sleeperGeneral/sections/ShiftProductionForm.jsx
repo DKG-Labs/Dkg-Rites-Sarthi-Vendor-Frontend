@@ -578,8 +578,8 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
         '1 in 8.5 SCC: RT-6092': { approach: ['130S', '130-4A', '130-3A'],                    turnout: Array.from({ length: 83 },  (_, i) => (i + 1).toString()), exit: ['1E', '2E', '3E','4E'] },
         '1 in 12 SCC: RT-8109':  { approach: ['140S', '140-4A', '140-3A', '140-2AS'],         turnout: Array.from({ length: 83 },  (_, i) => (i + 1).toString()), exit: ['1E', '2E', '3E', '4E'] },
         '1 in 8.5 DCS: RT-6492': { approach: ['150S', '150-4A', '150-3A'],                    turnout: Array.from({ length: 83 },  (_, i) => (i + 1).toString()), exit: ['1E', '2E', '3E','4E'] },
-        '1 in 8.5 DCS: RT-6493': { approach: ['160S', '160-4A'],                               turnout: Array.from({ length: 83 },  (_, i) => (i + 1).toString()), exit: ['1E', '2E', '3E','4E'] },
-        '1 in 8.5 DCS: RT-6494': { approach: ['170S', '170-4A', '170-3A'],                     turnout: Array.from({ length: 83 },  (_, i) => (i + 1).toString()), exit: ['1E', '2E', '3E','4E'] }
+        '1 in 8.5 DCS: RT-6493': { approach: ['60S'],                                           turnout: Array.from({ length: 54 },  (_, i) => { const n = i + 1; return (n === 48 || n === 49) ? `${n}D` : String(n); }), exit: ['1E', '2E'] },
+        '1 in 8.5 DCS: RT-6494': { approach: ['60S'],                                           turnout: Array.from({ length: 54 },  (_, i) => { const n = i + 1; return (n === 48 || n === 49 || n === 50) ? `${n}D` : String(n); }), exit: ['1E', '2E'] }
     };
 
     const allSleeperTypes = React.useMemo(() => {
