@@ -40,7 +40,7 @@ const mapDefectToAbbr = (defectStr, defaultAbbr = 'SD') => {
     // Rail seat checks
     if (s.includes('TIGHT') && s.includes('SEAT')) return 'RST';
     if (s.includes('LOOSE') && s.includes('SEAT')) return 'RSL';
-    if (s.includes('SEAT') && (s.includes('DEFECT') || s.includes('DAMAGE'))) return 'RSD';
+    if (s.includes('SEAT') && (s.includes('DEFECT') || s.includes('DAMAGE') || s.includes('SLOPE'))) return 'RSD';
 
     // Toe gap checks
     if (s.includes('TOE') && s.includes('GAP') && (s.includes('LOOSE') || s.includes('+'))) return 'TGL';
@@ -149,6 +149,131 @@ export const cleanMfSleeperNo = (s) => {
         if (bench || mould) return `${bench}${mould}`;
     }
     return trimmed;
+};
+
+// ---- Main IE rejections added while issuing the IC ----
+// Mirrors applyMainIeRejections in the IE app (Sleeper-Dashboard/src/utils/annexure1Generator.js); the two apps share no code.
+// The call letter's batches hold only what was offered; the Main IE's own rejections are saved separately
+// (GET /MainIe-finalcallsleeperInspection/call-no/{callNo}). Each such sleeper moves from the batch's good
+// list to its rejection list, so Offered totals stay the same.
+const BATCH_PREFIX = /^batch\s*[-_:]*\s*/i; // same prefix rule as CallLetterServiceImpl
+const CODE_WITH_ABBR = /^([^(]+)\s*\(([^)]+)\)$/; // "12A (RSD)"
+
+const normBatchNo = (b) => String(b || '').trim().replace(BATCH_PREFIX, '').toUpperCase();
+
+// Sleeper number as written in a list entry: "12A", "12A (RSD)" or { sleeperNo / sleeperCode }
+const sleeperEntryText = (entry) => {
+    const raw = entry && typeof entry === 'object'
+        ? (entry.sleeperNo || entry.sleeperCode || entry.displayNo || '')
+        : entry;
+    const s = String(raw ?? '').trim();
+    const m = s.match(CODE_WITH_ABBR);
+    return m ? m[1].trim() : s;
+};
+const sleeperCode = (entry) => sleeperEntryText(entry).replace(/\s+/g, '').toUpperCase();
+const mfSleeperCode = (entry) => sleeperCode(cleanMfSleeperNo(sleeperEntryText(entry)));
+
+// formatCastDate leaves "dd.MM.yyyy" / "dd-MM-yyyy" as they are, so the separator is unified for comparing
+const castDateKey = (d) => { const f = formatCastDate(d); return f === '-' ? '' : f.replace(/[.-]/g, '/'); };
+const csvToList = (csv) => String(csv || '').split(',').map(s => s.trim()).filter(Boolean);
+
+// Removes the first entry with that sleeper code (a number can repeat in a turnout batch)
+const withoutOne = (list, code, toCode = sleeperCode) => {
+    const idx = list.findIndex(e => toCode(e) === code);
+    return idx === -1 ? list : [...list.slice(0, idx), ...list.slice(idx + 1)];
+};
+
+// The offer list reads an accepted count only when Number(count) >= 0, so only such values are adjusted
+const minusOne = (val) => (Number(val) >= 0 ? Math.max(0, Number(val) - 1) : val);
+
+const findMainIeBatch = (batch, mainIeBatches, batchNoCount) => {
+    const key = normBatchNo(batch.batchNo || batch.name);
+    const sameNo = key ? mainIeBatches.filter(ie => normBatchNo(ie?.batchNo) === key) : [];
+    if (sameNo.length === 0) return null;
+    const date = castDateKey(batch.castDate || batch.castingDate || batch.date);
+    const sameDate = date ? sameNo.find(ie => castDateKey(ie.dateCasted) === date) : null;
+    if (sameDate) return sameDate;
+    // Batch numbers can repeat (cast on different dates): match on the number alone only when it is unique
+    return batchNoCount[key] === 1 ? sameNo[sameNo.length - 1] : null;
+};
+
+// Takes the sleeper out of the accepted bucket it was counted in (ET, MF or normal)
+const releaseAcceptedSleeper = (next, code) => {
+    const inList = (csv, arr, toCode) =>
+        (typeof csv === 'string' && csvToList(csv).some(e => toCode(e) === code)) ||
+        (Array.isArray(arr) && arr.some(e => toCode(e) === code));
+
+    if (inList(next.etNo, next.etSleepers, sleeperCode)) {
+        next.etAccepted = minusOne(next.etAccepted);
+        if (typeof next.etNo === 'string') next.etNo = withoutOne(csvToList(next.etNo), code).join(', ');
+        if (Array.isArray(next.etSleepers)) next.etSleepers = withoutOne(next.etSleepers, code);
+    } else if (inList(next.mfNo, next.mfSleepers, mfSleeperCode)) {
+        next.mftAccepted = minusOne(next.mftAccepted);
+        if (typeof next.mfNo === 'string') next.mfNo = withoutOne(csvToList(next.mfNo), code, mfSleeperCode).join(', ');
+        if (Array.isArray(next.mfSleepers)) next.mfSleepers = withoutOne(next.mfSleepers, code, mfSleeperCode);
+    } else {
+        next.normAccepted = minusOne(next.normAccepted);
+    }
+};
+
+const mergeMainIeRejections = (batch, ieBatch) => {
+    const goodList = Array.isArray(batch.goodSleepersList) ? batch.goodSleepersList
+        : (Array.isArray(batch.goodSleepers) ? batch.goodSleepers : null);
+    const isGoodCountable = Array.isArray(batch.goodSleepers) || typeof batch.goodSleepers === 'number';
+    const isBadCountable = Array.isArray(batch.badSleepers) || typeof batch.badSleepers === 'number';
+    const hasRejList = typeof batch.rejNo === 'string' || Array.isArray(batch.badSleepersList) || Array.isArray(batch.badSleepers);
+    // A batch whose counts cannot be kept consistent is left as it is
+    if (!goodList || !isGoodCountable || !isBadCountable || !hasRejList) return batch;
+
+    // Same list the offer list reads its rejections from
+    const existing = (batch.rejNo && typeof batch.rejNo === 'string') ? csvToList(batch.rejNo)
+        : (Array.isArray(batch.badSleepersList) ? batch.badSleepersList
+            : (Array.isArray(batch.badSleepers) ? batch.badSleepers : []));
+    const alreadyRejected = new Map();
+    existing.forEach(e => { const c = sleeperCode(e); if (c) alreadyRejected.set(c, (alreadyRejected.get(c) || 0) + 1); });
+
+    let remainingGood = goodList;
+    const added = [];
+    (ieBatch.rejectedSleepers || []).forEach(r => {
+        const code = sleeperCode(r);
+        if (!code || code === '0') return;
+        const left = alreadyRejected.get(code) || 0;
+        if (left > 0) { alreadyRejected.set(code, left - 1); return; } // already in the offer list
+        const goodEntry = remainingGood.find(e => sleeperCode(e) === code);
+        if (goodEntry === undefined) return; // not one of this batch's accepted sleepers
+        remainingGood = withoutOne(remainingGood, code);
+        added.push({ code, text: sleeperEntryText(goodEntry), reason: r?.reason });
+    });
+    if (added.length === 0) return batch;
+
+    const entries = added.map(a => `${a.text} (${mapDefectToAbbr(a.reason)})`);
+    const next = { ...batch };
+    if (Array.isArray(batch.goodSleepersList)) next.goodSleepersList = added.reduce((l, a) => withoutOne(l, a.code), batch.goodSleepersList);
+    next.goodSleepers = Array.isArray(batch.goodSleepers)
+        ? added.reduce((l, a) => withoutOne(l, a.code), batch.goodSleepers)
+        : Math.max(0, batch.goodSleepers - added.length);
+
+    if (typeof batch.rejNo === 'string') next.rejNo = batch.rejNo.trim() ? `${batch.rejNo}, ${entries.join(', ')}` : entries.join(', ');
+    if (Array.isArray(batch.badSleepersList)) next.badSleepersList = [...batch.badSleepersList, ...entries];
+    next.badSleepers = Array.isArray(batch.badSleepers) ? [...batch.badSleepers, ...entries] : batch.badSleepers + added.length;
+
+    added.forEach(a => releaseAcceptedSleeper(next, a.code));
+    return next;
+};
+
+/**
+ * Adds the sleepers the Main IE rejected while issuing the IC to the offer-list batches.
+ * Returns new batch objects; batches with no Main IE data or no match are returned as they are.
+ */
+export const applyMainIeRejections = (batches, mainIeBatches) => {
+    if (!Array.isArray(batches) || batches.length === 0 || !Array.isArray(mainIeBatches) || mainIeBatches.length === 0) return batches;
+    const batchNoCount = {};
+    batches.forEach(b => { const k = normBatchNo(b?.batchNo || b?.name); if (k) batchNoCount[k] = (batchNoCount[k] || 0) + 1; });
+    return batches.map(batch => {
+        if (!batch || typeof batch !== 'object') return batch;
+        const ieBatch = findMainIeBatch(batch, mainIeBatches, batchNoCount);
+        return ieBatch ? mergeMainIeRejections(batch, ieBatch) : batch;
+    });
 };
 
 /**

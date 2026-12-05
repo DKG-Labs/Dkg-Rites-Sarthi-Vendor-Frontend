@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { apiService } from '../../services/api';
-import { generateOfferListPDF } from '../../utils/offerListGenerator';
+import { generateOfferListPDF, applyMainIeRejections } from '../../utils/offerListGenerator';
 import { generateCallLetterPDF } from '../../utils/generateCallLetterPDF';
 import RaiseInspectionCallForm from './RaiseInspectionCallForm';
 import { getIeContact } from '../../utils/userMasterContacts';
@@ -1006,6 +1006,7 @@ const CallsRequestedDashboard = ({ inspectionCalls: propCalls, onRefresh }) => {
         const callId = call?.callNo || call?.callNumber || call?.requestId || call?.id;
         try {
             const details = callId ? await apiService.getCallLetterDetails(callId) : null;
+            const mainIeBatches = callId ? await apiService.getSavedMainIeBatches(callId) : [];
             let activePlant = null;
             try {
                 const sp = localStorage.getItem('selectedPlant');
@@ -1054,6 +1055,8 @@ const CallsRequestedDashboard = ({ inspectionCalls: propCalls, onRefresh }) => {
                 shed1BatchNo: details?.shed1BatchNo || call.shed1BatchNo || undefined,
                 shed2BatchNo: details?.shed2BatchNo !== undefined ? details.shed2BatchNo : (call.shed2BatchNo || undefined),
             };
+            // The call letter's batches do not hold the Main IE's own rejections
+            enrichedCall.batchesSelected = applyMainIeRejections(enrichedCall.batchesSelected, mainIeBatches);
             generateOfferListPDF(enrichedCall);
             showToast(`Offer list downloaded successfully!`);
         } catch (e) {
