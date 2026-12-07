@@ -22,6 +22,9 @@ export const normalizeVendorCode = (vendorId) => {
   return safeUpper(vendorId).replace(/^:+/, '').trim();
 };
 
+/** ERC process calls: max pending (not yet under inspection) per unit + PO Sr. – same as backend. */
+export const MAX_PENDING_PROCESS_CALLS = 5;
+
 export const normalizeStage = (typeOfCall) => {
   const upper = safeUpper(typeOfCall);
   if (!upper) return '';
@@ -146,6 +149,10 @@ export const findDuplicateActiveCall = (existingCalls, candidate) => {
     getField(candidate, ['poSerialNo', 'po_serial_no'])
   );
 
+  // Pending (not yet under inspection) calls for the same key: Process allows up to 5, other stages 1
+  const limit = candStage === 'PROCESS' ? MAX_PENDING_PROCESS_CALLS : 1;
+  const pending = [];
+
   for (const call of existingCalls) {
     if (!call) continue;
 
@@ -181,16 +188,18 @@ export const findDuplicateActiveCall = (existingCalls, candidate) => {
       getField(call, ['workflowStatus', 'rawWorkflowStatus', 'status', 'jobStatus']) || 'PENDING';
 
     if (isBlockingDuplicateStatus(candStage, icNumber, effectiveStatus)) {
-      return {
+      pending.push({
         icNumber: icNumber || 'Existing Call',
         status: effectiveStatus,
         unitName: getField(call, ['unitName', 'unit_name']) || getField(call, ['placeOfInspection', 'location']),
         placeOfInspection: getField(call, ['placeOfInspection', 'location']),
         poSerialNo: getField(call, ['poSerialNo', 'po_serial_no']),
         typeOfCall: getField(call, ['typeOfCall', 'type_of_call', 'stage'])
-      };
+      });
     }
   }
 
-  return null;
+  if (pending.length < limit) return null;
+  // first pending call + the limit details (limit > 1 → "call limit reached" message)
+  return { ...pending[0], limit, pendingCalls: pending.map(p => p.icNumber) };
 };

@@ -2766,7 +2766,9 @@ export const RaiseInspectionCallForm = ({
 
     if (duplicateActiveCall) {
       setNotification({
-        message: `❌ Duplicate inspection call blocked: an active ${duplicateActiveCall.typeOfCall || formData.type_of_call} call (${duplicateActiveCall.icNumber}, status: ${duplicateActiveCall.status}) already exists for Unit/POI "${duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "${formData.po_serial_no}".`,
+        message: duplicateActiveCall.limit > 1
+          ? `❌ Process call limit reached: ${duplicateActiveCall.pendingCalls.length} calls are already pending for PO Serial No "${formData.po_serial_no}" (${duplicateActiveCall.pendingCalls.join(', ')}).`
+          : `❌ Duplicate inspection call blocked: an active ${duplicateActiveCall.typeOfCall || formData.type_of_call} call (${duplicateActiveCall.icNumber}, status: ${duplicateActiveCall.status}) already exists for Unit/POI "${duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "${formData.po_serial_no}".`,
         type: 'error'
       });
       return;
@@ -4696,12 +4698,21 @@ export const RaiseInspectionCallForm = ({
                 lineHeight: '1.5'
               }}>
                 <span style={{ fontSize: '16px', marginTop: '1px' }}>⚠️</span>
-                <div>
-                  <strong>Duplicate Inspection Call Blocked ({duplicateActiveCall.icNumber} — {duplicateActiveCall.status})</strong>
-                  <div style={{ marginTop: '2px' }}>
-                    An active {duplicateActiveCall.typeOfCall || formData.type_of_call} call already exists for Unit/POI "{duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "{formData.po_serial_no}". Select a different Unit/Place of Inspection, PO Serial Number, or Inspection Stage to raise a new call.
+                {duplicateActiveCall.limit > 1 ? (
+                  <div>
+                    <strong>Process Call Limit Reached ({duplicateActiveCall.pendingCalls.length} pending)</strong>
+                    <div style={{ marginTop: '2px' }}>
+                      {duplicateActiveCall.pendingCalls.length} process calls are already pending (not yet under inspection) for Unit/POI "{duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "{formData.po_serial_no}": {duplicateActiveCall.pendingCalls.join(', ')}. You can raise a new call when one of them goes under inspection or is withdrawn. Calls not under inspection within 3 days are withdrawn automatically.
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div>
+                    <strong>Duplicate Inspection Call Blocked ({duplicateActiveCall.icNumber} — {duplicateActiveCall.status})</strong>
+                    <div style={{ marginTop: '2px' }}>
+                      An active {duplicateActiveCall.typeOfCall || formData.type_of_call} call already exists for Unit/POI "{duplicateActiveCall.unitName || formData.unit_name || poiCode}" and PO Serial No "{formData.po_serial_no}". Select a different Unit/Place of Inspection, PO Serial Number, or Inspection Stage to raise a new call.
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
