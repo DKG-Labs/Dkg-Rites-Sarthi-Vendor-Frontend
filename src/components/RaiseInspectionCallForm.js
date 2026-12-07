@@ -1568,19 +1568,6 @@ export const RaiseInspectionCallForm = ({
     return 1.14;
   }, []);
 
-  // Calculate ERC quantity from MT (for Raw Material)
-  const calculateErcFromMt = useCallback((mtQty, ercType) => {
-    if (!mtQty || !ercType) return 0;
-
-    const qty = parseFloat(mtQty);
-    if (isNaN(qty) || qty <= 0) return 0;
-
-    const divisor = getErcDivisionFactor(ercType);
-    const maxErc = (qty * 1000) / divisor;
-
-    return Math.floor(maxErc);
-  }, [getErcDivisionFactor]);
-
   // Calculate maximum ERC that can be manufactured from a specific heat-TC mapping
   const calculateMaxErcForHeat = useCallback((offeredQty, ercType) => {
     if (!offeredQty || !ercType) return 0;
@@ -1619,8 +1606,9 @@ export const RaiseInspectionCallForm = ({
       const totalMt = formData.rm_heat_tc_mapping.reduce((sum, heat) => {
         return sum + (parseFloat(heat.offeredQty) || 0);
       }, 0);
-      // Pass the type_of_erc to calculate correctly based on selected ERC type
-      const ercQty = calculateErcFromMt(totalMt, formData.type_of_erc);
+      // Max ERC = sum of pieces of each heat (factor applied per heat, not to the summed heat weight)
+      const ercQty = formData.rm_heat_tc_mapping.reduce(
+        (sum, heat) => sum + calculateMaxErcForHeat(heat.offeredQty, formData.type_of_erc), 0);
       setFormData(prev => ({
         ...prev,
         rm_total_offered_qty_mt: totalMt,
@@ -1633,7 +1621,7 @@ export const RaiseInspectionCallForm = ({
         rm_offered_qty_erc: 0
       }));
     }
-  }, [formData.rm_heat_tc_mapping, formData.type_of_call, formData.type_of_erc, calculateErcFromMt]);
+  }, [formData.rm_heat_tc_mapping, formData.type_of_call, formData.type_of_erc, calculateMaxErcForHeat]);
 
   // Note: Validation for total quantity against PO Serial Quantity has been removed as per user request.
 
@@ -3878,7 +3866,7 @@ export const RaiseInspectionCallForm = ({
                     label="Approx. No. of ERC to be Supplied"
                     name="rm_offered_qty_erc"
                     // hint="Auto-calculated from Total Qty (1.150 MT per 1000 ERCs)"
-                    hint={`Formula: (Total Offered Qty MT × 1000) / Division Factor
+                    hint={`Formula: Sum of Max ERC of each heat, where Max ERC = (Heat Offered Qty MT × 1000) / Division Factor
                         MK-V: Division Factor = 1.14
                         MK-III: Division Factor = 0.91
                         J-Type: Division Factor = 0.915${formData.type_of_erc ? ` | Current: ${formData.type_of_erc}` : ''}`}
