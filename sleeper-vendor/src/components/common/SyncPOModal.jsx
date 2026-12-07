@@ -804,7 +804,9 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
         const currentCat = h.ITEM_CAT_DESCR;
         const isNullRequest = !isMaSync && !currentCat;
 
-        const isMatch = isMaSync || currentCat === allowedCategory;
+        // Sleeper accepts both mainline and special PSC sleeper POs.
+        const allowedCategories = [allowedCategory, "PSC Special Sleepers"];
+        const isMatch = isMaSync || allowedCategories.includes(String(currentCat || '').trim());
         const isMismatch = !isMaSync && currentCat && !isMatch;
 
         return (
