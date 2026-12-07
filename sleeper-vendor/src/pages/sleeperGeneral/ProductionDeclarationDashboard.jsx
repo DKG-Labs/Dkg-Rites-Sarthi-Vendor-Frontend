@@ -30,9 +30,16 @@ const getSelectedPlantId = () => {
     }
 };
 
-// Same client-side plant filter the dashboard has always applied to the response
-const keepPlant = (rows, plantId) =>
-    plantId ? (rows || []).filter((d) => String(d.plantId) === String(plantId)) : (rows || []);
+// Normalised the same way the backend matches plantId (drop ':' and spaces, ignore case),
+// so rows the server already matched for this plant are not thrown away here
+const normPlant = (v) => String(v ?? '').replace(/:/g, '').replace(/\s+/g, '').toLowerCase();
+
+// Client-side plant filter applied to the response (server already filters by plantId)
+const keepPlant = (rows, plantId) => {
+    if (!plantId) return rows || [];
+    const target = normPlant(plantId);
+    return (rows || []).filter((d) => normPlant(d.plantId) === target);
+};
 
 // Restores the vendor's last range for this session; presets are recomputed from today
 const loadSavedRange = () => {

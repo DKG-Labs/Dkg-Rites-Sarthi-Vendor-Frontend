@@ -975,6 +975,20 @@ export const apiService = {
         }
     },
 
+    // Batches the Main IE saved for a call (incl. sleepers rejected while issuing the IC)
+    getSavedMainIeBatches: async (callNo) => {
+        try {
+            const headers = getAuthHeaders('application/json');
+            const response = await fetch(`${BASE_URL}/MainIe-finalcallsleeperInspection/call-no/${encodeURIComponent(callNo)}`, { headers });
+            if (!response.ok) throw new Error('Failed to fetch Main IE batches');
+            const data = await response.json();
+            return Array.isArray(data.responseData) ? data.responseData : [];
+        } catch (error) {
+            console.error('API Error fetching Main IE batches:', error);
+            return [];
+        }
+    },
+
     getSignedCertificate: async (icNumber) => {
         try {
             const headers = getAuthHeaders('application/json');
