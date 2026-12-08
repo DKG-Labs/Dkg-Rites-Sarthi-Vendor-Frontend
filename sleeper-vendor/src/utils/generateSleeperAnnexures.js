@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { BASE_URL, getAuthHeaders, apiService } from '../services/api';
+import { applyMainIeRejections } from './offerListGenerator';
 
 // Helper for formatting date as DD.MM.YYYY
 export const formatIcDate = (val) => {
@@ -34,12 +35,23 @@ export const mapDefectToAbbr = (defectStr, defaultAbbr = 'SD') => {
     const pMatch = s.match(/\(([A-Z]{2,4})\)/);
     if (pMatch) return pMatch[1].trim();
 
+    // Rail Seat / Toe Gap / Outer Gauge with a side: "(+)" = Loose, "(-)" = Tight.
+    // Same rule as the backend's mapSidedDimensionCode; only the parameter part (before ':') is matched.
+    const isPlus = s.includes('(+)');
+    const isMinus = s.includes('(-)');
+    if (isPlus !== isMinus) {
+        const param = s.includes(':') ? s.slice(0, s.indexOf(':')).trim() : s;
+        if (param.includes('OUTER') && param.includes('GAUGE')) return isPlus ? 'OGL' : 'OGT';
+        if (param.includes('SEAT')) return isPlus ? 'RSL' : 'RST';
+        if (param.includes('TOE') && param.includes('GAP')) return isPlus ? 'TGL' : 'TGT';
+    }
+
     if (s.includes('OUTER') && s.includes('GAUGE') && (s.includes('LOOSE') || s.includes('+'))) return 'OGL';
     if (s.includes('OUTER') && s.includes('GAUGE') && (s.includes('TIGHT') || s.includes('-'))) return 'OGT';
 
     if (s.includes('TIGHT') && s.includes('SEAT')) return 'RST';
     if (s.includes('LOOSE') && s.includes('SEAT')) return 'RSL';
-    if (s.includes('SEAT') && (s.includes('DEFECT') || s.includes('DAMAGE'))) return 'RSD';
+    if (s.includes('SEAT') && (s.includes('DEFECT') || s.includes('DAMAGE') || s.includes('SLOPE'))) return 'RSD';
 
     if (s.includes('TOE') && s.includes('GAP') && (s.includes('LOOSE') || s.includes('+'))) return 'TGL';
     if (s.includes('TOE') && s.includes('GAP') && (s.includes('TIGHT') || s.includes('-'))) return 'TGT';
@@ -89,7 +101,7 @@ export const formatRejectionSleeper = (item) => {
     if (!item) return '';
     if (typeof item === 'string') {
         const trimmed = item.trim();
-        if (trimmed.includes('(') && trimmed.includes(')')) return trimmed;
+        if (/\([A-Z]{2,4}\)\s*$/i.test(trimmed)) return trimmed; // already "12A (TGL)"; "12A Rail Seat (+)" is mapped below
         const parts = trimmed.split(/\s+/);
         if (parts.length > 1) {
             const sleeperNo = parts[0];
@@ -708,6 +720,12 @@ export const generateSleeperAnnexuresPDF = async (call, autoDownload = true) => 
             }
         }
     } catch (_) {}
+
+    // 2b. The call letter's batches do not hold the sleepers the Main IE rejected while issuing the IC
+    if (callId) {
+        const mainIeBatches = await apiService.getSavedMainIeBatches(callId); // returns [] on failure
+        enriched.batchesSelected = applyMainIeRejections(enriched.batchesSelected, mainIeBatches);
+    }
 
     // 3. Generate official Annexure 1 PDF
     const built = buildAnnexure1Doc(enriched);
