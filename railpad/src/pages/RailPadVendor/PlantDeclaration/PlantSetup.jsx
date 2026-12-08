@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { plantSetupService } from '../../../services/plantSetupService';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
     const cleanUnitName = (name) => {
@@ -59,7 +60,9 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
     const pendingCount = (entries || []).filter(e => pendingStatuses.includes(e.status)).length;
     const verifiedCount = (entries || []).filter(e => verifiedStatuses.includes(e.status)).length;
 
-    const productOptions = [
+    // Pad types from the Admin masters (backend); bundled list until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const productOptions = drawings?.padTypes?.length ? drawings.padTypes : [
         "6.00mm GRSP", "10.00mm GRSP", "6.20mm CGRSP", "10.00mm CGRSP", "6.00mm NCRGRSP", "10.00mm NCRGRSP"
     ];
 

@@ -5,6 +5,7 @@ import {
   ShieldCheck, AlertTriangle, ArrowRight, Check, Search, X, Sparkles
 } from 'lucide-react';
 import inspectionCallService from '../../../services/inspectionCallService';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 // ─── Master Catalog of NCRGRSP Types & Official Drawings ──────────────────────
 // Source: PL-60217240 | PL-60217223 | PL-60217250 | PL-60217241 | Northern Railway Annexures A–F | Annexure-B (Photo)
@@ -792,6 +793,11 @@ const NCRGRSPFinalInspectionCall = ({
   isModifyMode = false,
   callData = null
 }) => {
+  // NCRGRSP catalog and pad types from the Admin masters (backend); embedded lists until loaded / if unavailable.
+  // Initial state and resolveNcrgrspCatalogKey still use the embedded copy (same data as the seed).
+  const drawings = useRailpadDrawings();
+  const catalog = drawings && Object.keys(drawings.ncrgrspCatalog).length ? drawings.ncrgrspCatalog : NCRGRSP_CATALOG;
+  const padTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : RAIL_PAD_TYPES;
   const effectivePoNo = poNo || callData?.poNo || callData?.po_no || '';
   const effectiveSrItem = srItem || {
     itemSrNo: callData?.poSr || callData?.po_sr || '1',
@@ -1163,8 +1169,8 @@ const NCRGRSPFinalInspectionCall = ({
 
   // ── Drawings list for selected NCRGRSP Type ──
   const requiredDrawingsList = useMemo(() => {
-    if (!ncrgrspType || !NCRGRSP_CATALOG[ncrgrspType]) return [];
-    const catalogEntry = NCRGRSP_CATALOG[ncrgrspType] || [];
+    if (!ncrgrspType || !catalog[ncrgrspType]) return [];
+    const catalogEntry = catalog[ncrgrspType] || [];
     const safeList = Array.isArray(catalogEntry) ? catalogEntry : [];
 
     const setsCount = parseInt(noOfSets) || 0;
@@ -1175,7 +1181,7 @@ const NCRGRSPFinalInspectionCall = ({
       qtyPerSet: item.qtyPerSet || 1,
       requiredQty: (item.qtyPerSet || 1) * setsCount
     }));
-  }, [ncrgrspType, noOfSets]);
+  }, [ncrgrspType, noOfSets, catalog]);
 
   // Total required quantity across all drawings for selected sets
   const totalRequiredQty = useMemo(() => {
@@ -1688,7 +1694,7 @@ const NCRGRSPFinalInspectionCall = ({
         setLots(mappedLots);
 
         const totalOffered = callData.totalQty || mappedLots.reduce((sum, lot) => sum + (lot.rows || []).reduce((rSum, r) => rSum + (parseInt(r.qtyToUse) || 0), 0), 0);
-        const reqList = NCRGRSP_CATALOG[resolvedCatalogKey] || [];
+        const reqList = catalog[resolvedCatalogKey] || [];
         const totalPerSet = reqList.reduce((acc, d) => acc + d.qtyPerSet, 0);
 
         let calculatedSets = 1;
@@ -2410,7 +2416,7 @@ const NCRGRSPFinalInspectionCall = ({
                       if (onRailPadTypeChange) {
                         onRailPadTypeChange(val);
                       }
-                      if (NCRGRSP_CATALOG[val]) {
+                      if (catalog[val]) {
                         setNcrgrspType(val);
                       }
                       setLots([{ id: 1, rows: [] }]);
@@ -2418,7 +2424,7 @@ const NCRGRSPFinalInspectionCall = ({
                     style={selectStyle}
                   >
                     <option value="" disabled>Select Rail Pad Type</option>
-                    {RAIL_PAD_TYPES.map(type => (
+                    {padTypeOptions.map(type => (
                       <option key={type} value={type}>{type}</option>
                     ))}
                   </select>
@@ -2498,7 +2504,7 @@ const NCRGRSPFinalInspectionCall = ({
 
                         {/* Compact Scrollable Options List */}
                         <div style={{ maxHeight: 180, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
-                          {Object.keys(NCRGRSP_CATALOG)
+                          {Object.keys(catalog)
                             .filter(type => type.toLowerCase().includes(ncrgrspSearchTerm.trim().toLowerCase()))
                             .map(type => {
                               const isSelected = ncrgrspType === type;
@@ -2534,7 +2540,7 @@ const NCRGRSPFinalInspectionCall = ({
                                 </div>
                               );
                             })}
-                          {Object.keys(NCRGRSP_CATALOG).filter(type => type.toLowerCase().includes(ncrgrspSearchTerm.trim().toLowerCase())).length === 0 && (
+                          {Object.keys(catalog).filter(type => type.toLowerCase().includes(ncrgrspSearchTerm.trim().toLowerCase())).length === 0 && (
                             <div style={{ padding: '10px 8px', fontSize: 12, color: '#94a3b8', textAlign: 'center', fontWeight: 600 }}>
                               No matching type found
                             </div>

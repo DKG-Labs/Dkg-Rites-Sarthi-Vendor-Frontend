@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { API_CONFIG } from '../../../services/config';
 import NCRGRSPFinalInspectionCall from './NCRGRSPFinalInspectionCall';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 const RAIL_PAD_TYPES = [
@@ -145,6 +146,10 @@ const RaiseRailPadInspectionCallForm = ({
     isModifyMode = false,
     callData = null
 }) => {
+    // Pad types and drawings from the Admin masters (backend); bundled lists until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const padTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : RAIL_PAD_TYPES;
+    const drawingMapping = drawings?.drawingMapping || DRAWING_MAPPING;
     const effectivePoNo = poNo || callData?.poNo || callData?.po_no || '';
     const effectiveSrItem = srItem || {
         itemSrNo: callData?.poSr || callData?.poSerialNo || callData?.po_sr || '001',
@@ -1203,12 +1208,12 @@ const RaiseRailPadInspectionCallForm = ({
                                         }}
                                     >
                                         <option value="" disabled>Select Rail Pad Type</option>
-                                        {RAIL_PAD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                        {padTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
                                     </select>
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '10px', fontWeight: 800, color: '#475569', marginBottom: '3px', textTransform: 'uppercase' }}>Drawing No. <span style={{ color: '#ef4444' }}>*</span></label>
-                                    {DRAWING_MAPPING[railPadType] && DRAWING_MAPPING[railPadType].length > 0 ? (
+                                    {drawingMapping[railPadType] && drawingMapping[railPadType].length > 0 ? (
                                         <select
                                             value={drawingNo}
                                             onChange={e => { setDrawingNo(e.target.value); setSelectedProcessIcs([]); setInventory([]); setLots([{ id: 1, lotNo: 'LOT-1', selectedBatches: {} }]); }}
@@ -1221,7 +1226,7 @@ const RaiseRailPadInspectionCallForm = ({
                                             }}
                                         >
                                             <option value="" disabled>Select Drawing</option>
-                                            {DRAWING_MAPPING[railPadType].map(d => <option key={d} value={d}>{d}</option>)}
+                                            {drawingMapping[railPadType].map(d => <option key={d} value={d}>{d}</option>)}
                                         </select>
                                     ) : (
                                         <input

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { formatDateDDMMYY } from '../../../utils/dateUtils';
 import { getIeContact } from '../../../utils/userMasterContacts';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const formatPoSrNo = (call) => {
     if (!call) return '-';
@@ -138,6 +139,10 @@ const getCallUom = (call) => {
 };
 
 const RequestedCallsDashboard = ({ vendorCode, plantId }) => {
+    // Pad types and drawings from the Admin masters (backend); bundled lists until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const padTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : RAIL_PAD_TYPES;
+    const drawingMapping = drawings?.drawingMapping || DRAWING_MAPPING;
     const [calls, setCalls] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -1443,7 +1448,7 @@ const RequestedCallsDashboard = ({ vendorCode, plantId }) => {
                                                         value={modifyForm.railPadType}
                                                         onChange={(e) => {
                                                             const newPad = e.target.value;
-                                                            const firstDraw = (DRAWING_MAPPING[newPad] || [])[0] || '';
+                                                            const firstDraw = (drawingMapping[newPad] || [])[0] || '';
                                                             setModifyForm(prev => ({ ...prev, railPadType: newPad, drawingNo: firstDraw }));
                                                         }}
                                                         required
@@ -1454,7 +1459,7 @@ const RequestedCallsDashboard = ({ vendorCode, plantId }) => {
                                                         }}
                                                     >
                                                         <option value="">Select Rail Pad Type</option>
-                                                        {RAIL_PAD_TYPES.map(type => (
+                                                        {padTypeOptions.map(type => (
                                                             <option key={type} value={type}>{type}</option>
                                                         ))}
                                                     </select>
@@ -1463,7 +1468,7 @@ const RequestedCallsDashboard = ({ vendorCode, plantId }) => {
                                                     <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#334155', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '6px' }}>
                                                         DRAWING NO. <span style={{ color: '#ef4444' }}>*</span>
                                                     </label>
-                                                    {(DRAWING_MAPPING[modifyForm.railPadType] || []).length > 0 ? (
+                                                    {(drawingMapping[modifyForm.railPadType] || []).length > 0 ? (
                                                         <select
                                                             value={modifyForm.drawingNo}
                                                             onChange={(e) => setModifyForm(prev => ({ ...prev, drawingNo: e.target.value }))}
@@ -1475,7 +1480,7 @@ const RequestedCallsDashboard = ({ vendorCode, plantId }) => {
                                                             }}
                                                         >
                                                             <option value="">Select Drawing No</option>
-                                                            {(DRAWING_MAPPING[modifyForm.railPadType] || []).map(drg => (
+                                                            {(drawingMapping[modifyForm.railPadType] || []).map(drg => (
                                                                 <option key={drg} value={drg}>{drg}</option>
                                                             ))}
                                                         </select>

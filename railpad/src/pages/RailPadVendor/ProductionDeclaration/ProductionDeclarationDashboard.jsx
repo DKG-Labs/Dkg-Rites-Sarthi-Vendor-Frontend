@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { productionDeclarationService } from '../../../services/productionDeclarationService';
 import poAssignedService from '../../../services/poAssignedService';
 import { API_CONFIG } from '../../../services/config';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const PRODUCT_TYPES = [
     "6.00mm GRSP",
@@ -272,6 +273,12 @@ const SearchableSelect = ({ value, onChange, options, placeholder, searchPlaceho
 };
 
 const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode }) => {
+    // Pad types, GRSP / CGRSP drawings and NCRGRSP sub drawings from the Admin masters (backend);
+    // bundled lists until loaded / if unavailable. Drawing matching on calls is spelling-insensitive.
+    const drawings = useRailpadDrawings();
+    const productTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : PRODUCT_TYPES;
+    const drawingNumbers = drawings?.drawingMapping || DRAWING_NUMBERS;
+    const ncrgrspSubDrawings = drawings?.productionDrawings?.length ? drawings.productionDrawings : NCRGRSP_DRAWINGS;
     const [activeTab, setActiveTab] = useState('pending');
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [isReadOnly, setIsReadOnly] = useState(false);
@@ -1366,7 +1373,7 @@ const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode })
                                                         handleBlockChange(block.id, 'drawingNo', '');
                                                     }} required disabled={isReadOnly}>
                                                         <option value="">Select Product</option>
-                                                        {PRODUCT_TYPES.map(p => <option key={p} value={p}>{p}</option>)}
+                                                        {productTypeOptions.map(p => <option key={p} value={p}>{p}</option>)}
                                                     </select>
                                                 </div>
                                                 {!isNCRGRSP(block.productType) && (
@@ -1374,7 +1381,7 @@ const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode })
                                                         <label className="form-label">Drawing No</label>
                                                         <select className="form-select" value={block.drawingNo} onChange={(e) => handleBlockChange(block.id, 'drawingNo', e.target.value)} disabled={isReadOnly || !block.productType}>
                                                             <option value="">Select Drawing</option>
-                                                            {(DRAWING_NUMBERS[block.productType] || []).map(d => <option key={d} value={d}>{d}</option>)}
+                                                            {(drawingNumbers[block.productType] || []).map(d => <option key={d} value={d}>{d}</option>)}
                                                         </select>
                                                     </div>
                                                 )}
@@ -1417,7 +1424,7 @@ const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode })
                                                                             <SearchableSelect
                                                                                 value={drawing.drawingNo}
                                                                                 onChange={(val) => handleNcrgrspDrawingChange(block.id, batch.id, drawing.id, 'drawingNo', val)}
-                                                                                options={NCRGRSP_DRAWINGS
+                                                                                options={ncrgrspSubDrawings
                                                                                     .filter(d => d === drawing.drawingNo || !(batch.drawings || []).some(otherD => otherD.id !== drawing.id && otherD.drawingNo === d))
                                                                                     .map(d => ({ value: d, label: d }))}
                                                                                 placeholder="Select Drawing"

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { productRecipeService } from '../../../services/productRecipeService';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
     const user = (() => {
@@ -42,7 +43,9 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
     const pendingCount = (entries || []).filter(e => pendingStatuses.includes(e.status)).length;
     const verifiedCount = (entries || []).filter(e => verifiedStatuses.includes(e.status)).length;
 
-    const padTypes = ["6.00mm GRSP", "10.00mm GRSP", "6.20mm CGRSP", "10.00mm CGRSP", "6.00mm NCRGRSP", "10.00mm NCRGRSP"];
+    // Pad types from the Admin masters (backend); bundled list until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const padTypes = drawings?.padTypes?.length ? drawings.padTypes : ["6.00mm GRSP", "10.00mm GRSP", "6.20mm CGRSP", "10.00mm CGRSP", "6.00mm NCRGRSP", "10.00mm NCRGRSP"];
     const materials = ["Natural Rubber", "RSS1", "RSS2", "RSS3", "SBR", "PBR", "Carbon Black", "Silica"];
     const virginMaterials = ["Natural Rubber", "RSS1", "RSS2", "RSS3", "SBR", "PBR"];
 
