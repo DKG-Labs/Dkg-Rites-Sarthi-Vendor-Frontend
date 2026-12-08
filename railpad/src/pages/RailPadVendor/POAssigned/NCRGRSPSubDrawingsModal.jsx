@@ -5,6 +5,7 @@ import {
   Info, Sparkles, Filter, Hash, Package
 } from 'lucide-react';
 import { NCRGRSP_CATALOG, resolveNcrgrspCatalogKey, normalizeDwg } from './ncrgrspCatalog';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const thStyle = {
   padding: '10px 12px',
@@ -40,11 +41,13 @@ const NCRGRSPSubDrawingsModal = ({
     return resolveNcrgrspCatalogKey(drawingNo);
   }, [drawingNo]);
 
-  // Sub-drawings list from master catalog
+  // Sub-drawings list from the Admin masters (backend); bundled catalog until loaded / if unavailable
+  const drawings = useRailpadDrawings();
+  const catalog = drawings && Object.keys(drawings.ncrgrspCatalog).length ? drawings.ncrgrspCatalog : NCRGRSP_CATALOG;
   const subDrawingsList = useMemo(() => {
     if (!drawingNo) return [];
-    return NCRGRSP_CATALOG[drawingNo] || (resolvedKey && NCRGRSP_CATALOG[resolvedKey]) || [];
-  }, [drawingNo, resolvedKey]);
+    return catalog[drawingNo] || (resolvedKey && catalog[resolvedKey]) || [];
+  }, [drawingNo, resolvedKey, catalog]);
 
   // Total quantity of pads per set
   const totalQtyPerSet = useMemo(() => {

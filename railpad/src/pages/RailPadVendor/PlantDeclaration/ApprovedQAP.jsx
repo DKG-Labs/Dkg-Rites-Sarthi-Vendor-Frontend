@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { approvedQAPService } from '../../../services/approvedQAPService';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 const PAD_TYPES = ["6.00mm GRSP", "10.00mm GRSP", "6.20mm CGRSP", "10.00mm CGRSP", "6.00mm NCRGRSP", "10.00mm NCRGRSP"];
 const APPROVING_AUTHORITIES = ["RDSO", "Zonal Railway", "Ministry of Railways", "Other"];
@@ -265,6 +266,9 @@ const ProductParamsBlock = ({ form, onChange }) => {
 };
 
 const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
+    // Pad types from the Admin masters (backend); bundled list until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const padTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : PAD_TYPES;
     const user = (() => {
         const vName = localStorage.getItem('railpad_vendorName');
         const vCode = localStorage.getItem('railpad_vendorCode');
@@ -566,7 +570,7 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                         </div>
                         <div className="form-group" style={{ maxWidth: '600px', marginBottom: '24px' }}>
                             <label className="form-label">Rail Pad Type(s) *</label>
-                            <MultiSelect options={PAD_TYPES} selected={form.selectedPadTypes} onChange={handlePadTypeChange} />
+                            <MultiSelect options={padTypeOptions} selected={form.selectedPadTypes} onChange={handlePadTypeChange} />
                         </div>
 
                         {form.selectedPadTypes.length > 0 ? (

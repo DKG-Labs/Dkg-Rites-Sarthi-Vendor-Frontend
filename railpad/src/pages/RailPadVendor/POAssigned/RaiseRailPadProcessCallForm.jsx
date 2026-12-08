@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import NCRGRSPSubDrawingsModal from './NCRGRSPSubDrawingsModal';
 import { NCRGRSP_CATALOG, resolveNcrgrspCatalogKey, normalizeDwg } from './ncrgrspCatalog';
+import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 // ─── Constants & Master Drawing Catalog ────────────────────────────────────────
 const RAIL_PAD_TYPES = [
@@ -72,13 +73,6 @@ const UNIFIED_NCRGRSP_DRAWINGS = (() => {
         });
     return [...CURATED_NCRGRSP_DRAWINGS, ...extra];
 })();
-const NCRGRSP_FILTER_COUNTS = {
-    // Same rules as the filter in ModernSearchableDrawingSelect
-    BOTH: UNIFIED_NCRGRSP_DRAWINGS.filter(d => d.category === '6mm & 10mm').length,
-    SIX: UNIFIED_NCRGRSP_DRAWINGS.filter(d => d.is6mm).length,
-    TEN: UNIFIED_NCRGRSP_DRAWINGS.filter(d => d.is10mm).length,
-};
-
 const DRAWING_MAPPING = {
     "6.00mm GRSP": [
         { code: "RDSO/T-3703", label: "RDSO/T-3703", category: "6.00mm GRSP", is6mm: true, is10mm: false },
@@ -109,6 +103,12 @@ const ModernSearchableDrawingSelect = ({ options = [], value, onChange, placehol
     const [activeFilter, setActiveFilter] = useState('ALL');
     const containerRef = useRef(null);
     const inputRef = useRef(null);
+    // Filter counts from the options shown (Admin masters or bundled list), same rules as the filter below
+    const filterCounts = useMemo(() => ({
+        BOTH: options.filter(d => d?.category === '6mm & 10mm').length,
+        SIX: options.filter(d => d?.is6mm).length,
+        TEN: options.filter(d => d?.is10mm).length,
+    }), [options]);
 
     // Close when clicking outside
     useEffect(() => {
@@ -297,9 +297,9 @@ const ModernSearchableDrawingSelect = ({ options = [], value, onChange, placehol
                             <div style={{ display: 'flex', gap: '5px', overflowX: 'auto', paddingBottom: '2px' }}>
                                 {[
                                     { id: 'ALL', label: `All (${options.length})` },
-                                    { id: 'BOTH', label: `6mm & 10mm (${NCRGRSP_FILTER_COUNTS.BOTH})` },
-                                    { id: '6MM', label: `6mm Only (${NCRGRSP_FILTER_COUNTS.SIX})` },
-                                    { id: '10MM', label: `10mm Only (${NCRGRSP_FILTER_COUNTS.TEN})` }
+                                    { id: 'BOTH', label: `6mm & 10mm (${filterCounts.BOTH})` },
+                                    { id: '6MM', label: `6mm Only (${filterCounts.SIX})` },
+                                    { id: '10MM', label: `10mm Only (${filterCounts.TEN})` }
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -482,6 +482,23 @@ const StatBox = ({ label, value, highlight, color, Icon, suffix }) => (
 
 // ─── Main Form Component ──────────────────────────────────────────────────────
 const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClose, onSubmitInspectionCall, isWrapped }) => {
+    // Pad types, drawings and NCRGRSP catalog from the Admin masters (backend); bundled lists until loaded / if unavailable
+    const drawings = useRailpadDrawings();
+    const padTypeOptions = drawings?.padTypes?.length ? drawings.padTypes : RAIL_PAD_TYPES;
+    const ncrgrspCatalog = drawings && Object.keys(drawings.ncrgrspCatalog).length ? drawings.ncrgrspCatalog : NCRGRSP_CATALOG;
+    const ncrgrspOptions = drawings?.ncrgrspDrawings?.length ? drawings.ncrgrspDrawings : UNIFIED_NCRGRSP_DRAWINGS;
+    // Same shape as DRAWING_MAPPING: option objects per pad type; both NCRGRSP thicknesses show the full NCRGRSP list
+    const drawingMapping = useMemo(() => {
+        if (!drawings) return DRAWING_MAPPING;
+        const map = {};
+        Object.entries(drawings.drawingMapping).forEach(([type, codes]) => {
+            const tenMm = /^10/.test(type);
+            map[type] = /NCR\s*GRSP/i.test(type)
+                ? ncrgrspOptions
+                : codes.map(code => ({ code, label: code, category: type, is6mm: !tenMm, is10mm: tenMm }));
+        });
+        return map;
+    }, [drawings, ncrgrspOptions]);
     const storageKey = useMemo(() => {
         const po = poNo ? String(poNo).replace(/[^a-zA-Z0-9_-]/g, '_') : 'PO';
         const sr = srItem?.itemSrNo || srItem?.srNo || '1';
@@ -518,8 +535,8 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
 
     const subDrawingsList = useMemo(() => {
         if (!isNcrgrsp || !drawingNo) return [];
-        return NCRGRSP_CATALOG[drawingNo] || (resolvedCatalogKey && NCRGRSP_CATALOG[resolvedCatalogKey]) || [];
-    }, [isNcrgrsp, drawingNo, resolvedCatalogKey]);
+        return ncrgrspCatalog[drawingNo] || (resolvedCatalogKey && ncrgrspCatalog[resolvedCatalogKey]) || [];
+    }, [isNcrgrsp, drawingNo, resolvedCatalogKey, ncrgrspCatalog]);
 
     const totalPadsPerSet = useMemo(() => {
         return subDrawingsList.reduce((acc, item) => acc + (item.qtyPerSet || 0), 0);
@@ -586,17 +603,17 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
     // Available drawings for currently selected type
     const availableDrawings = useMemo(() => {
         if (!railPadType) return [];
-        return DRAWING_MAPPING[railPadType] || [];
-    }, [railPadType]);
+        return drawingMapping[railPadType] || [];
+    }, [railPadType, drawingMapping]);
 
     // Handlers
     const handleRailPadChange = (e) => {
         const val = e.target.value;
         setRailPadType(val);
         setDrawingNo('');
-        const drawings = DRAWING_MAPPING[val] || [];
-        if (drawings.length === 1) {
-            setDrawingNo(typeof drawings[0] === 'string' ? drawings[0] : drawings[0].code);
+        const typeDrawings = drawingMapping[val] || [];
+        if (typeDrawings.length === 1) {
+            setDrawingNo(typeof typeDrawings[0] === 'string' ? typeDrawings[0] : typeDrawings[0].code);
         }
     };
 
@@ -738,7 +755,7 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
                                         }}
                                     >
                                         <option value="" disabled>Select Type</option>
-                                        {RAIL_PAD_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                        {padTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
                                     </select>
                                 </div>
                             </div>
@@ -750,7 +767,7 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                         {railPadType && railPadType.includes('NCRGRSP') && (
                                             <span style={{ fontSize: '9.5px', fontWeight: 800, color: '#0ea5e9', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                                                <Sparkles size={11} /> Merged 6mm & 10mm Catalog ({UNIFIED_NCRGRSP_DRAWINGS.length})
+                                                <Sparkles size={11} /> Merged 6mm & 10mm Catalog ({ncrgrspOptions.length})
                                             </span>
                                         )}
                                     </div>
