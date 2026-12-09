@@ -897,7 +897,14 @@ export const apiService = {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload)
             });
-            if (!response.ok) throw new Error('Failed to modify inspection call');
+            if (!response.ok) {
+                let serverMsg = '';
+                try {
+                    const errBody = await response.json();
+                    serverMsg = errBody?.responseStatus?.message || errBody?.message || errBody?.error || '';
+                } catch (_) { /* no JSON body */ }
+                throw new Error(serverMsg || `Failed to modify inspection call (HTTP ${response.status})`);
+            }
             return await response.json();
         } catch (error) {
             console.error('API Error modifying inspection call:', error);
