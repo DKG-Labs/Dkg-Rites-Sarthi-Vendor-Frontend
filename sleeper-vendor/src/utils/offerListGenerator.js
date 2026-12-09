@@ -33,6 +33,17 @@ const mapDefectToAbbr = (defectStr, defaultAbbr = 'SD') => {
     const pMatch = s.match(/\(([A-Z]{2,4})\)/);
     if (pMatch) return pMatch[1].trim();
 
+    // Rail Seat / Toe Gap / Outer Gauge with a side: "(+)" = Loose, "(-)" = Tight.
+    // Same rule as the backend's mapSidedDimensionCode; only the parameter part (before ':') is matched.
+    const isPlus = s.includes('(+)');
+    const isMinus = s.includes('(-)');
+    if (isPlus !== isMinus) {
+        const param = s.includes(':') ? s.slice(0, s.indexOf(':')).trim() : s;
+        if (param.includes('OUTER') && param.includes('GAUGE')) return isPlus ? 'OGL' : 'OGT';
+        if (param.includes('SEAT')) return isPlus ? 'RSL' : 'RST';
+        if (param.includes('TOE') && param.includes('GAP')) return isPlus ? 'TGL' : 'TGT';
+    }
+
     // Outer Gauge check (+ / - / loose / tight)
     if (s.includes('OUTER') && s.includes('GAUGE') && (s.includes('LOOSE') || s.includes('+'))) return 'OGL';
     if (s.includes('OUTER') && s.includes('GAUGE') && (s.includes('TIGHT') || s.includes('-'))) return 'OGT';
@@ -113,7 +124,7 @@ const formatRejectionSleeper = (item) => {
     if (!item) return '';
     if (typeof item === 'string') {
         const trimmed = item.trim();
-        if (trimmed.includes('(') && trimmed.includes(')')) return trimmed;
+        if (/\([A-Z]{2,4}\)\s*$/i.test(trimmed)) return trimmed; // already "12A (TGL)"; "12A Rail Seat (+)" is mapped below
         const parts = trimmed.split(/\s+/);
         if (parts.length > 1) {
             const sleeperNo = parts[0];
