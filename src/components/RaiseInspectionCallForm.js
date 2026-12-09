@@ -895,6 +895,9 @@ export const RaiseInspectionCallForm = ({
           }));
           setPoiCode(fetchedPoiCode);
 
+          // Viewing an existing call submits nothing, so the call-raising payment block does not apply
+          if (isViewMode) return;
+
           const effectiveVendorCode = vendorCode || vendorId;
           if (!effectiveVendorCode) {
             throw new Error('Vendor code is unavailable; payment status cannot be checked.');
@@ -940,7 +943,7 @@ export const RaiseInspectionCallForm = ({
     return () => {
       isCurrentSelection = false;
     };
-  }, [formData.company_name, formData.unit_name, vendorId, vendorCode, poiCheckAttempt]);
+  }, [formData.company_name, formData.unit_name, vendorId, vendorCode, poiCheckAttempt, isViewMode]);
 
   // Fetch heat numbers when certificate numbers are selected
   // Aggregates heat numbers from ALL selected RM IC numbers
@@ -4616,7 +4619,7 @@ export const RaiseInspectionCallForm = ({
               </div>
             )}
 
-            {poiBlockCheckError && (
+            {poiBlockCheckError && !isViewMode && (
               <div role="alert" style={{
                 display: 'flex',
                 alignItems: 'center',
