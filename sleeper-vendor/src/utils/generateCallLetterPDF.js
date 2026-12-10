@@ -434,8 +434,16 @@ export const generateCallLetterPDF = (call, shouldDownload = true) => {
             }
         }
 
+        // The call-letter API counts the call's own offered sleepers (good + rejected) after any modification;
+        // it sends that as callQty with callUnit "Nos." and wins over the IE's accepted / rejected figures.
+        const apiCallQty = String(call.callUnit || '').toLowerCase().startsWith('nos')
+            && call.callQty != null && !isNaN(Number(call.callQty)) && Number(call.callQty) > 0
+            ? Number(call.callQty) : null;
+
         let totalNos;
-        if (acceptedCount + rejectedCount > 0) {
+        if (apiCallQty != null) {
+            totalNos = apiCallQty;
+        } else if (acceptedCount + rejectedCount > 0) {
             totalNos = acceptedCount + rejectedCount;
         } else if (call.callQty && !isNaN(Number(String(call.callQty).replace(/\D/g, '')))) {
             totalNos = Number(String(call.callQty).replace(/\D/g, ''));
