@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route, useNavigate, useLocation } from 'react-router-dom';
 import MainLayout from './components/Layout/MainLayout.js';
 import VendorDashboard from './pages/sleeperGeneral/VendorDashboard.jsx';
+import ScadaMonitor from './features/scada-monitor/ScadaMonitor.jsx';
 import VendorLogin from './pages/sleeperGeneral/VendorLogin.jsx';
 import VendorIncomingRequests from './pages/vendor/VendorIncomingRequests.jsx';
 import VendorEditRequest from './pages/vendor/VendorEditRequest.jsx';
@@ -28,11 +29,13 @@ const AppInner = ({ onLogout, onLogin, isAuthenticated }) => {
     if (!location || !location.pathname) return 'Vendor';
     const path = location.pathname;
     if (path === '/' || path === '') return 'Vendor';
+    if (path.startsWith('/scada')) return 'SCADA Monitor';
     return 'Vendor';
   };
 
   const handleItemClick = (id) => {
     if (id === 'Vendor') navigate('/');
+    if (id === 'SCADA Monitor') navigate('/scada');
   };
 
   return (
@@ -45,6 +48,7 @@ const AppInner = ({ onLogout, onLogin, isAuthenticated }) => {
       <SessionExpiryModal />
       <Routes>
         <Route path="/" element={<VendorDashboard />} />
+        <Route path="/scada" element={<ScadaMonitor />} />
         <Route path="/vendor/edit/:moduleId/:requestId/:workflowTransitionId" element={<VendorEditRequest />} />
         <Route path="*" element={<VendorDashboard />} />
       </Routes>

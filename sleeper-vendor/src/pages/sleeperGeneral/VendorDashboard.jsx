@@ -12,6 +12,7 @@ import SleeperCalibrationRegistration from './calibration/SleeperCalibrationRegi
 import VendorIncomingRequests from '../vendor/VendorIncomingRequests';
 import VendorFeedback from '../../components/Feedback/VendorFeedback';
 import VendorRejectionDisposal from '../../components/rejection-disposal/VendorRejectionDisposal';
+import ScadaMonitor from '../../features/scada-monitor/ScadaMonitor';
 import { apiService } from '../../services/api';
 
 
@@ -175,6 +176,7 @@ const VendorDashboard = () => {
         { id: 'payment-module', title: 'Payment Details', subtitle: 'Payment Details Updating Module', icon: '💳' },
         { id: 'plant-declaration', title: 'Plant Declaration', subtitle: 'Plant setup & masters', icon: '🏗️' },
         { id: 'rejection-disposal', title: 'Rejection & Disposal', subtitle: 'Rejected sleepers & scrap ledger', icon: '🗑️' },
+        { id: 'scada-monitor', title: 'SCADA Monitor', subtitle: 'Live SCADA feed of your plant', icon: '📡' },
         { id: 'finance', title: 'Finance', subtitle: 'Payments & Billings', icon: '💰', underDevelopment: true, hidden: true },
         { id: 'master-updating', title: 'Master Updating', subtitle: 'Resource masters', icon: '🔄', underDevelopment: true, hidden: true },
         { id: 'requested-changes', title: 'Requested Changes', subtitle: 'Modifications from IE', icon: '🔔', hidden: true },
@@ -195,6 +197,8 @@ const VendorDashboard = () => {
                 return <SleeperCalibrationRegistration />;
             case 'rejection-disposal':
                 return <VendorRejectionDisposal />;
+            case 'scada-monitor':
+                return <ScadaMonitor />;
             case 'inventory-management':
                 return <InventoryManagementDashboard />;
             case 'po-assigned':
