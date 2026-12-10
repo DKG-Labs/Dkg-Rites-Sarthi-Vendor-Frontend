@@ -4,8 +4,11 @@ import CarbonBlack from './CarbonBlack';
 import Silica from './Silica';
 import NylonCord from './NylonCord';
 import ChemicalIngredients from './ChemicalIngredients';
+import RmConsumption from './RmConsumption';
+import RmLedger from './RmLedger';
 import { APPROVED_SUPPLIERS } from './inventoryUtils';
 import { rawMaterialService } from '../../../services/rawMaterialService';
+import { railRmService, toUiEntry, toPayload } from '../../../services/railRmService';
 
 
 
@@ -17,11 +20,24 @@ const MATERIAL_TABS = [
     { id: 'chemical', title: 'Other Chemical Ingredients', subtitle: 'Activators, accelerators & more' },
 ];
 
-const InventoryManagementDashboard = ({ vendorCode }) => {
+const SUB_TABS = [
+    { id: 'incoming', label: 'Incoming' },
+    { id: 'consumption', label: 'Consumption' },
+    { id: 'ledger', label: 'Ledger' },
+];
+
+const EMPTY_MAP = { virgin: [], carbon: [], silica: [], nylon: [], chemical: [] };
+
+const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
     const [selectedTab, setSelectedTab] = useState(() => {
         return localStorage.getItem('railpad_inventory_selectedTab') || 'virgin';
     });
+    const [subTab, setSubTab] = useState('incoming');
     const [dynamicSuppliers, setDynamicSuppliers] = useState([]);
+    const [entriesMap, setEntriesMap] = useState(EMPTY_MAP);
+    const [summary, setSummary] = useState([]);
+    const [refreshKey, setRefreshKey] = useState(0);
+    const vCode = vendorCode || localStorage.getItem('railpad_vendorCode');
 
     React.useEffect(() => {
         localStorage.setItem('railpad_inventory_selectedTab', selectedTab);
@@ -30,7 +46,6 @@ const InventoryManagementDashboard = ({ vendorCode }) => {
     React.useEffect(() => {
         const fetchSuppliers = async () => {
             try {
-                const vCode = vendorCode || localStorage.getItem('railpad_vendorCode');
                 if (vCode) {
                     const response = await rawMaterialService.getByVendor(vCode);
                     if (Array.isArray(response)) {
@@ -42,53 +57,65 @@ const InventoryManagementDashboard = ({ vendorCode }) => {
             }
         };
         fetchSuppliers();
-    }, [vendorCode]);
+    }, [vCode]);
 
-    // ── Per-material inventory state ─────────────────────────────────────────
-    const [virginEntries, setVirginEntries] = useState([]);
-    const [carbonEntries, setCarbonEntries] = useState([]);
-    const [silicaEntries, setSilicaEntries] = useState([]);
-    const [nylonEntries, setNylonEntries] = useState([]);
-    const [chemicalEntries, setChemicalEntries] = useState([]);
+    // ── Incoming entries + KPIs from server ──────────────────────────────────
+    const loadAll = React.useCallback(async () => {
+        try {
+            const [rows, sum] = await Promise.all([
+                railRmService.list({ txnType: 'INCOMING', vendorCode: vCode, plantId }),
+                railRmService.summary({ vendorCode: vCode, plantId }),
+            ]);
+            const map = { virgin: [], carbon: [], silica: [], nylon: [], chemical: [] };
+            (Array.isArray(rows) ? rows : []).forEach(t => {
+                if (map[t.materialCategory]) map[t.materialCategory].push(toUiEntry(t.materialCategory, t));
+            });
+            setEntriesMap(map);
+            setSummary(Array.isArray(sum) ? sum : []);
+            setRefreshKey(k => k + 1);
+        } catch (err) {
+            console.error('Error loading raw material entries:', err);
+        }
+    }, [vCode, plantId]);
 
-    const entriesMap = {
-        virgin: virginEntries,
-        carbon: carbonEntries,
-        silica: silicaEntries,
-        nylon: nylonEntries,
-        chemical: chemicalEntries,
+    React.useEffect(() => { loadAll(); }, [loadAll]);
+
+    /**
+     * RM components update their entries as a whole array (add / edit / delete).
+     * Translate that change into the matching API call, then reload from server.
+     */
+    const makeSetter = (category) => async (next) => {
+        const prev = entriesMap[category];
+        try {
+            const prevById = new Map(prev.map(e => [e.id, e]));
+            const nextIds = new Set(next.map(e => e.id));
+            for (const e of prev.filter(p => !nextIds.has(p.id))) {
+                await railRmService.remove(e.id, vCode);
+            }
+            for (const e of next.filter(n => prevById.get(n.id) !== n)) {
+                let documentUrl = e.document?.url || null;
+                if (e.document instanceof File) documentUrl = await railRmService.uploadDoc(e.document);
+                const payload = toPayload(category, e, { vendorCode: vCode, plantId, documentUrl });
+                if (prevById.has(e.id)) await railRmService.update(e.id, payload, vCode);
+                else await railRmService.create(payload, vCode);
+            }
+        } catch (err) {
+            alert(err.message || 'Failed to save entry');
+        }
+        loadAll();
     };
 
-    const settersMap = {
-        virgin: setVirginEntries,
-        carbon: setCarbonEntries,
-        silica: setSilicaEntries,
-        nylon: setNylonEntries,
-        chemical: setChemicalEntries,
-    };
+    const s = summary.find(x => x.category === selectedTab) || {};
+    const kpis = { procured: Number(s.procured) || 0, used: Number(s.used) || 0, balance: Number(s.balance) || 0 };
+    const tabTitle = MATERIAL_TABS.find(t => t.id === selectedTab)?.title || '';
 
-    const getKpis = (entries) => {
-        const procured = entries
-            .filter(e => e.status !== 'Deleted')
-            .reduce((s, e) => s + (parseFloat(e.quantity) || 0), 0);
-        const used = entries
-            .filter(e => e.status !== 'Deleted')
-            .reduce((s, e) => s + (parseFloat(e.used) || 0), 0);
-        return { procured, used, balance: procured - used };
-    };
-
-    const kpis = getKpis(entriesMap[selectedTab]);
-
-    const renderContent = () => {
+    const renderIncoming = () => {
         const commonProps = {
             entries: entriesMap[selectedTab],
-            setEntries: settersMap[selectedTab],
+            setEntries: makeSetter(selectedTab),
             approvedSuppliers: APPROVED_SUPPLIERS,
             sourceObjects: dynamicSuppliers,
-            allInvoices: [
-                ...virginEntries, ...carbonEntries, ...silicaEntries,
-                ...nylonEntries, ...chemicalEntries,
-            ],
+            allInvoices: Object.values(entriesMap).flat(),
         };
         switch (selectedTab) {
             case 'virgin': return <VirginMaterial      {...commonProps} />;
@@ -98,6 +125,16 @@ const InventoryManagementDashboard = ({ vendorCode }) => {
             case 'chemical': return <ChemicalIngredients {...commonProps} />;
             default: return null;
         }
+    };
+
+    const renderContent = () => {
+        if (subTab === 'consumption') {
+            return <RmConsumption key={selectedTab} category={selectedTab} title={tabTitle} vendorCode={vCode} plantId={plantId} onChanged={loadAll} />;
+        }
+        if (subTab === 'ledger') {
+            return <RmLedger key={selectedTab} category={selectedTab} title={tabTitle} vendorCode={vCode} plantId={plantId} refreshKey={refreshKey} />;
+        }
+        return renderIncoming();
     };
 
     return (
@@ -121,7 +158,7 @@ const InventoryManagementDashboard = ({ vendorCode }) => {
                 ))}
             </div>
 
-            {/* ── KPI Strip for selected material ── */}
+            {/* ── KPI Strip for selected material (verified quantities) ── */}
             <div style={{
                 display: 'grid',
                 gridTemplateColumns: 'repeat(3, 1fr)',
@@ -151,6 +188,21 @@ const InventoryManagementDashboard = ({ vendorCode }) => {
                             <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', marginLeft: '6px', textTransform: 'none' }}>Kgs</span>
                         </span>
                     </div>
+                ))}
+            </div>
+
+            {/* ── Incoming / Consumption / Ledger ── */}
+            <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
+                {SUB_TABS.map(t => (
+                    <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setSubTab(t.id)}
+                        className={subTab === t.id ? 'btn-primary' : 'btn-secondary'}
+                        style={{ padding: '0.5rem 1.4rem' }}
+                    >
+                        {t.label}
+                    </button>
                 ))}
             </div>
 
