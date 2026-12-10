@@ -385,12 +385,11 @@ export const generateCallLetterPDF = (call, shouldDownload = true) => {
         'running metre', 'running meter', 'running metres', 'running meters'];
     const isMeasuredUom = (u) => MEASURED_UOMS.includes(String(u || '').trim().toLowerCase().replace(/\s+/g, ' '));
     const isMeasured = isMeasuredUom(call.uom) || isMeasuredUom(call.callUnit);
-    const isSetUom = !isMeasured && Boolean(
-        (rawUom && String(rawUom).toUpperCase().includes('SET')) ||
-        isSetType(call.sleeperType) ||
-        isSetType(call.itemDesc) ||
-        isSetType(prodName)
-    );
+    // An explicit PO/call unit wins; guess "Set" from sleeper type / product only when no unit is given
+    const hasExplicitUom = rawUom != null && String(rawUom).trim() !== '';
+    const isSetUom = !isMeasured && (hasExplicitUom
+        ? String(rawUom).toUpperCase().includes('SET')
+        : (isSetType(call.sleeperType) || isSetType(call.itemDesc) || isSetType(prodName)));
     const effectiveUom = isSetUom ? 'Set' : (rawUom || 'Nos.');
 
     let callQtyDisplay;
@@ -498,7 +497,12 @@ export const generateCallLetterPDF = (call, shouldDownload = true) => {
             ? `${call.acceptedQty} ${acceptedUnit}`
             : (call.acceptedTillNow ? `${call.acceptedTillNow} ${acceptedUnit}` : `0 ${acceptedUnit}`));
     drawRow('Final Accepted Qty of this PO Sr. No.', val(resolvedFinalAccepted), { rowH: 12 });
-    drawRow('Total PO Quantity', val(call.poQuantity || call.poQty || '-'), { rowH: 9 });
+    // Append the unit (PO/call UOM, else Nos.) when the value is a bare number
+    const totalPoQtyRaw = call.poQuantity || call.poQty;
+    const totalPoQty = totalPoQtyRaw != null && /^\s*[\d.,]+\s*$/.test(String(totalPoQtyRaw))
+        ? `${String(totalPoQtyRaw).trim()} ${rawUom || 'Nos.'}`
+        : totalPoQtyRaw;
+    drawRow('Total PO Quantity', val(totalPoQty || '-'), { rowH: 9 });
     drawRow('Total PO Value', val(call.poValue || (call.totalValue ? `₹${call.totalValue}` : '-')), { rowH: 9 });
 
     // Raw Material / Batch Details to be offered

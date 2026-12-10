@@ -217,8 +217,9 @@ export const extractAnnexure1Data = (call) => {
                 ? Number(batch.totalCasted)
                 : ((goodCount + badCount) || goodCount);
 
-            const prevOffrd = Number(batch.previouslyOffered) || 0;
             const nowOffrd = goodCount + badCount;
+            // Prev-offered can never exceed what is left of the batch after this call's offer
+            const prevOffrd = Math.min(Number(batch.previouslyOffered) || 0, Math.max(0, totalCast - nowOffrd));
 
             const etAccepted = Number(batch.etAccepted) >= 0 ? Number(batch.etAccepted) : (batch.acceptedEt || (Array.isArray(batch.etSleepers) ? new Set(batch.etSleepers).size : 0));
             const mftAccepted = Number(batch.mftAccepted) >= 0 ? Number(batch.mftAccepted) : (batch.acceptedMft || (Array.isArray(batch.mfSleepers) ? new Set(batch.mfSleepers).size : (batch.mfNo ? batch.mfNo.split(',').filter(Boolean).length : 0)));
