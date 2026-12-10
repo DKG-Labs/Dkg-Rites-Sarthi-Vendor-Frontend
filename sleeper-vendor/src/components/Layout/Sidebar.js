@@ -7,6 +7,12 @@ const Sidebar = ({ activeItem, onItemClick, isOpen, expanded, onMouseEnter, onMo
             items: [
                 { id: 'Vendor', label: 'Dashboard', icon: 'VR' },
             ]
+        },
+        {
+            label: 'Monitoring',
+            items: [
+                { id: 'SCADA Monitor', label: 'SCADA Monitor', icon: 'SC' },
+            ]
         }
     ];
 
