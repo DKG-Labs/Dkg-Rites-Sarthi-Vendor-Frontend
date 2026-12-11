@@ -2,19 +2,29 @@ import React, { useEffect, useState } from 'react';
 import { railRmService, SUB_TYPES } from '../../../services/railRmService';
 
 /** Read-only stock passbook built from verified Incoming (+) and Consumption (−). */
+// Survives tab switches (component remounts), so a re-opened Ledger shows instantly.
+const ledgerCache = {};
+
 const RmLedger = ({ category, title, vendorCode, plantId, refreshKey }) => {
-    const [rows, setRows] = useState([]);
     const [subType, setSubType] = useState('');
+    const key = `${vendorCode}|${plantId}|${category}|${subType}`;
+    const [, setTick] = useState(0);
+    const rows = ledgerCache[key];
     const [from, setFrom] = useState('');
     const [to, setTo] = useState('');
 
     useEffect(() => {
+        let alive = true;
         railRmService.ledger({ category, vendorCode, plantId, subType })
-            .then(d => setRows(Array.isArray(d) ? d : []))
-            .catch(e => { console.error(e); setRows([]); });
-    }, [category, vendorCode, plantId, subType, refreshKey]);
+            .then(d => { ledgerCache[key] = Array.isArray(d) ? d : []; })
+            .catch(e => { console.error(e); if (ledgerCache[key] === undefined) ledgerCache[key] = []; })
+            .finally(() => { if (alive) setTick(t => t + 1); });
+        return () => { alive = false; };
+    }, [key, category, vendorCode, plantId, subType, refreshKey]);
 
-    const shown = rows.filter(r => (!from || r.date >= from) && (!to || r.date <= to));
+    const loading = rows === undefined;
+
+    const shown = (rows || []).filter(r => (!from || r.date >= from) && (!to || r.date <= to));
     const inp = { padding: '6px 10px', border: '1px solid #e2e8f0', borderRadius: 8, fontSize: 12 };
 
     return (
@@ -35,7 +45,7 @@ const RmLedger = ({ category, title, vendorCode, plantId, refreshKey }) => {
             </div>
             {shown.length === 0 ? (
                 <div style={{ textAlign: 'center', padding: '40px 24px', background: '#fafafa', borderRadius: 12, border: '1px dashed var(--border-color)', color: 'var(--text-muted)' }}>
-                    No verified movements yet
+                    {loading ? 'Loading ledger…' : 'No verified movements yet'}
                 </div>
             ) : (
                 <div className="table-container">

@@ -9,8 +9,12 @@ const statusStyle = (s) => s === 'VERIFIED' ? { background: '#dcfce7', color: '#
     : s === 'RETURNED' ? { background: '#fee2e2', color: '#991b1b' } : { background: '#fef9c3', color: '#854d0e' };
 
 /** Vendor: log RM consumption for one category; IE verifies. */
+// Survives tab switches so a re-opened Consumption tab shows instantly.
+const consumptionCache = {};
+
 const RmConsumption = ({ category, title, vendorCode, plantId, onChanged }) => {
-    const [rows, setRows] = useState([]);
+    const cacheKey = `${vendorCode}|${plantId}|${category}`;
+    const [rows, setRows] = useState(() => consumptionCache[cacheKey]);
     const [view, setView] = useState('list');
     const [form, setForm] = useState(EMPTY);
     const [editId, setEditId] = useState(null);
@@ -22,11 +26,12 @@ const RmConsumption = ({ category, title, vendorCode, plantId, onChanged }) => {
     const load = useCallback(async () => {
         try {
             const data = await railRmService.list({ txnType: 'CONSUMPTION', category, vendorCode, plantId });
-            setRows(Array.isArray(data) ? data : []);
-        } catch (e) { console.error(e); }
-    }, [category, vendorCode, plantId]);
+            consumptionCache[cacheKey] = Array.isArray(data) ? data : [];
+            setRows(consumptionCache[cacheKey]);
+        } catch (e) { console.error(e); setRows(r => r || []); }
+    }, [cacheKey, category, vendorCode, plantId]);
 
-    useEffect(() => { load(); }, [load]);
+    useEffect(() => { setRows(consumptionCache[cacheKey]); load(); }, [load, cacheKey]);
 
     // available verified balance for chosen sub-type
     useEffect(() => {
@@ -80,9 +85,9 @@ const RmConsumption = ({ category, title, vendorCode, plantId, onChanged }) => {
             </div>
 
             {view === 'list' ? (
-                rows.length === 0 ? (
+                !rows || rows.length === 0 ? (
                     <div style={{ textAlign: 'center', padding: '40px 24px', background: '#fafafa', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-muted)' }}>
-                        No consumption entries yet
+                        {!rows ? 'Loading consumption entries…' : 'No consumption entries yet'}
                     </div>
                 ) : (
                     <div className="table-container">

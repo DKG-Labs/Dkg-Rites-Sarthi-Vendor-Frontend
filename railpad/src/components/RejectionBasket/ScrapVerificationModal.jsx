@@ -96,7 +96,7 @@ export default function ScrapVerificationModal({ mode = 'add', basketRow, entry,
   const [scrappingDate, setScrappingDate] = useState(entry?.scrappingDate || todayIso());
   const [shift, setShift] = useState(entry?.shift || '');
   const [qty, setQty] = useState(entry?.qtyScrapped ? String(entry.qtyScrapped) : '');
-  const [before, setBefore] = useState([]);
+  const [before] = useState([]);
   const [after, setAfter] = useState([]);
   const [declaration, setDeclaration] = useState(isEdit);
   const [remarks, setRemarks] = useState(entry?.remarks || '');
@@ -123,7 +123,6 @@ export default function ScrapVerificationModal({ mode = 'add', basketRow, entry,
     if (!scrappingDate) return 'Please select the scrapping date.';
     if (scrappingDate > todayIso()) return 'Scrapping date cannot be in the future.';
     if (!isEdit) {
-      if (before.length === 0) return 'Please add at least one photo before scrapping.';
       if (after.length === 0) return 'Please add at least one photo after scrapping showing the pads cut into pieces.';
       if (!declaration) return 'Please accept the declaration.';
     }
@@ -201,10 +200,6 @@ export default function ScrapVerificationModal({ mode = 'add', basketRow, entry,
             </div>
           </div>
 
-          <PhotoPicker
-            label={isEdit ? 'Replace before-scrapping photos (optional)' : 'Before scrapping photographs'}
-            hint="Rejected pads stacked for destruction."
-            photos={before} setPhotos={setBefore} onError={setError} disabled={saving} />
           <PhotoPicker
             label={isEdit ? 'Replace after-scrapping photos (optional)' : 'After scrapping photographs'}
             hint="Must clearly show the pads cut into pieces."

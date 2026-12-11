@@ -27,6 +27,8 @@ const SUB_TABS = [
 ];
 
 const EMPTY_MAP = { virgin: [], carbon: [], silica: [], nylon: [], chemical: [] };
+// Last loaded Incoming entries + KPIs per vendor/plant; shown instantly on return, refreshed in background.
+const incomingCache = {};
 
 const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
     const [selectedTab, setSelectedTab] = useState(() => {
@@ -34,10 +36,18 @@ const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
     });
     const [subTab, setSubTab] = useState('incoming');
     const [dynamicSuppliers, setDynamicSuppliers] = useState([]);
-    const [entriesMap, setEntriesMap] = useState(EMPTY_MAP);
-    const [summary, setSummary] = useState([]);
-    const [refreshKey, setRefreshKey] = useState(0);
     const vCode = vendorCode || localStorage.getItem('railpad_vendorCode');
+    const incomingCacheKey = `${vCode}|${plantId}`;
+    const [entriesMap, setEntriesMapState] = useState(() => incomingCache[incomingCacheKey]?.map || EMPTY_MAP);
+    const [summary, setSummary] = useState(() => incomingCache[incomingCacheKey]?.summary || []);
+    const [loaded, setLoaded] = useState(() => !!incomingCache[incomingCacheKey]);
+    const [refreshKey, setRefreshKey] = useState(0);
+    // Keep cache in sync so returning to this page shows data instantly.
+    const setEntriesMap = React.useCallback((upd) => setEntriesMapState(m => {
+        const n = typeof upd === 'function' ? upd(m) : upd;
+        incomingCache[incomingCacheKey] = { ...(incomingCache[incomingCacheKey] || {}), map: n };
+        return n;
+    }), [incomingCacheKey]);
 
     React.useEffect(() => {
         localStorage.setItem('railpad_inventory_selectedTab', selectedTab);
@@ -72,11 +82,13 @@ const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
             });
             setEntriesMap(map);
             setSummary(Array.isArray(sum) ? sum : []);
+            incomingCache[incomingCacheKey] = { map, summary: Array.isArray(sum) ? sum : [] };
             setRefreshKey(k => k + 1);
         } catch (err) {
             console.error('Error loading raw material entries:', err);
         }
-    }, [vCode, plantId]);
+        setLoaded(true);
+    }, [vCode, plantId, incomingCacheKey, setEntriesMap]);
 
     React.useEffect(() => { loadAll(); }, [loadAll]);
 
@@ -86,23 +98,42 @@ const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
      */
     const makeSetter = (category) => async (next) => {
         const prev = entriesMap[category];
+        let rows = [...prev];
+        // Show the change on screen immediately; server save continues in background.
+        setEntriesMap(m => ({ ...m, [category]: next.map(n => (prev.includes(n) ? n : { ...n, status: 'Saving…' })) }));
         try {
             const prevById = new Map(prev.map(e => [e.id, e]));
             const nextIds = new Set(next.map(e => e.id));
             for (const e of prev.filter(p => !nextIds.has(p.id))) {
                 await railRmService.remove(e.id, vCode);
+                rows = rows.filter(r => r.id !== e.id);
             }
             for (const e of next.filter(n => prevById.get(n.id) !== n)) {
                 let documentUrl = e.document?.url || null;
                 if (e.document instanceof File) documentUrl = await railRmService.uploadDoc(e.document);
                 const payload = toPayload(category, e, { vendorCode: vCode, plantId, documentUrl });
-                if (prevById.has(e.id)) await railRmService.update(e.id, payload, vCode);
-                else await railRmService.create(payload, vCode);
+                if (prevById.has(e.id)) {
+                    const saved = await railRmService.update(e.id, payload, vCode);
+                    rows = rows.map(r => (r.id === e.id ? toUiEntry(category, saved) : r));
+                } else {
+                    const saved = await railRmService.create(payload, vCode);
+                    rows = [toUiEntry(category, saved), ...rows];
+                }
             }
         } catch (err) {
             alert(err.message || 'Failed to save entry');
+            loadAll();
+            return;
         }
-        loadAll();
+        // Show saved row immediately; refresh only the light KPI summary instead of full reload.
+        setEntriesMap(m => ({ ...m, [category]: rows }));
+        try {
+            const sum = await railRmService.summary({ vendorCode: vCode, plantId });
+            setSummary(Array.isArray(sum) ? sum : []);
+            setRefreshKey(k => k + 1);
+        } catch (err) {
+            console.error('Error loading raw material summary:', err);
+        }
     };
 
     const s = summary.find(x => x.category === selectedTab) || {};
@@ -110,6 +141,13 @@ const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
     const tabTitle = MATERIAL_TABS.find(t => t.id === selectedTab)?.title || '';
 
     const renderIncoming = () => {
+        if (!loaded) {
+            return (
+                <div style={{ textAlign: 'center', padding: '40px 24px', background: '#fafafa', borderRadius: 12, border: '1px dashed var(--border-color)', color: 'var(--text-muted)' }}>
+                    Loading incoming entries…
+                </div>
+            );
+        }
         const commonProps = {
             entries: entriesMap[selectedTab],
             setEntries: makeSetter(selectedTab),
