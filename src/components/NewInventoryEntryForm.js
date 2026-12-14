@@ -823,11 +823,15 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
                   {/* Show existing TC file link when editing */}
                   {editData?.tcFilePath && !tcFileName && (
                     <a href="#view-tc" style={{ fontSize: '12px', color: '#3b82f6', marginLeft: '8px' }}
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         e.preventDefault();
                         const user = getStoredUser();
-                        const url = inventoryService.getTcFileUrl(formData.tcNumber, user?.userName || '');
-                        if (url) window.open(url, '_blank');
+                        const vendorCode = editData?.vendorCode || user?.vendorCode || user?.userName || '';
+                        try {
+                          await inventoryService.downloadTcFile(formData.tcNumber, vendorCode, { download: false, openInNewTab: true });
+                        } catch (err) {
+                          setNotification({ message: err.message || 'Failed to open existing TC document.', type: 'error' });
+                        }
                       }}
                     >📄 View Existing TC</a>
                   )}

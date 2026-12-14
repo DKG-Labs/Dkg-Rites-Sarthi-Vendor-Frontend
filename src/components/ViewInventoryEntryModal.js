@@ -23,10 +23,13 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [tcLoading, setTcLoading] = useState(false);
+  const [tcError, setTcError] = useState(null);
 
   const fetchEntryDetails = async () => {
     setLoading(true);
     setError(null);
+    setTcError(null);
 
     try {
       const [response, historyResponse] = await Promise.all([
@@ -85,6 +88,22 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
     }
   };
 
+  const handleOpenTcPdf = async ({ download = true, openInNewTab = true } = {}) => {
+    if (!entry?.tcNumber || tcLoading) return;
+    const user = getStoredUser();
+    const vendorCode = entry.vendorCode || user?.vendorCode || user?.userName || '';
+    setTcLoading(true);
+    setTcError(null);
+    try {
+      await inventoryService.downloadTcFile(entry.tcNumber, vendorCode, { download, openInNewTab });
+    } catch (err) {
+      console.error('Error downloading TC PDF:', err);
+      setTcError(err.message || 'Failed to download TC PDF.');
+    } finally {
+      setTcLoading(false);
+    }
+  };
+
   // Check if entry can be modified (only FRESH_PO status)
   const canModify = entry && (entry.status === 'FRESH_PO' || entry.status === 'Fresh');
 
@@ -93,11 +112,8 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
       {entry && entry.tcFilePath && (
         <button
           className="btn"
-          onClick={() => {
-            const user = getStoredUser();
-            const url = inventoryService.getTcFileUrl(entry.tcNumber, entry.vendorCode || user?.vendorCode || user?.userName || '');
-            if (url) window.open(url, '_blank');
-          }}
+          disabled={tcLoading}
+          onClick={() => handleOpenTcPdf({ download: true, openInNewTab: true })}
           style={{
             marginRight: 'auto',
             display: 'flex',
@@ -109,11 +125,12 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
             border: 'none',
             padding: '8px 16px',
             borderRadius: '4px',
-            cursor: 'pointer'
+            cursor: tcLoading ? 'not-allowed' : 'pointer',
+            opacity: tcLoading ? 0.7 : 1
           }}
         >
           <span role="img" aria-label="pdf">📄</span>
-          TC PDF
+          {tcLoading ? 'Downloading...' : 'TC PDF'}
         </button>
       )}
       {canModify && (
@@ -158,6 +175,11 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
 
         {!loading && !error && entry && (
           <div className="entry-details">
+            {tcError && (
+              <div className="info-message" style={{ color: '#dc2626', borderColor: '#fecaca', backgroundColor: '#fef2f2' }}>
+                ❌ {tcError}
+              </div>
+            )}
             {/* Status Badge */}
             <div className="detail-section">
               <div className="detail-row">
@@ -285,9 +307,7 @@ const ViewInventoryEntryModal = ({ isOpen, onClose, entryId, onEdit, onDelete, o
                         }}
                         onClick={(e) => {
                           e.preventDefault();
-                          const user = getStoredUser();
-                          const url = inventoryService.getTcFileUrl(entry.tcNumber, entry.vendorCode || user?.vendorCode || user?.userName || '');
-                          if (url) window.open(url, '_blank');
+                          handleOpenTcPdf({ download: false, openInNewTab: true });
                         }}
                       >
                         📄 View Uploaded TC Document
