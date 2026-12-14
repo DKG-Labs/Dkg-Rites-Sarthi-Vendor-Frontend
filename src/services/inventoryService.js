@@ -7,7 +7,7 @@
 
 import httpClient from './httpClient';
 import { getStoredUser } from '../services/authService';
-import { getBaseUrl } from './apiConfig';
+import { getBaseUrl, getDefaultHeaders } from './apiConfig';
 
 
 /**
@@ -484,6 +484,69 @@ const inventoryService = {
     const apiUrl = getBaseUrl(); // e.g. "https://api.ritesqasarthi.com/sarthi-backend/api"
     const baseApiUrl = apiUrl.endsWith('/api') ? apiUrl : `${apiUrl}/api`;
     return `${baseApiUrl}/vendor/inventory/tc-file?tcNumber=${encodeURIComponent(tcNumber)}&vendorCode=${encodeURIComponent(vendorCode)}`;
+  },
+
+  /**
+   * Fetch TC PDF with JWT auth headers and trigger download and/or preview in a new tab.
+   * Direct window.open(url) fails with 401 because browser navigation omits the Authorization header.
+   */
+  downloadTcFile: async (tcNumber, vendorCode, { download = true, openInNewTab = true } = {}) => {
+    const url = inventoryService.getTcFileUrl(tcNumber, vendorCode);
+    if (!url) {
+      throw new Error('TC number or vendor code is missing');
+    }
+
+    const { Authorization } = getDefaultHeaders();
+    const headers = { Accept: 'application/pdf' };
+    if (Authorization) {
+      headers.Authorization = Authorization;
+    }
+
+    const response = await fetch(url, { method: 'GET', headers });
+    if (!response.ok) {
+      let errorMessage = `Failed to fetch TC file (HTTP ${response.status})`;
+      try {
+        const errText = await response.text();
+        if (errText) {
+          try {
+            const parsed = JSON.parse(errText);
+            errorMessage = parsed?.responseStatus?.message || parsed?.message || errorMessage;
+          } catch (_) {
+            errorMessage = errText;
+          }
+        }
+      } catch (_) {}
+      throw new Error(errorMessage);
+    }
+
+    const rawBlob = await response.blob();
+    if (!rawBlob || rawBlob.size === 0) {
+      throw new Error('TC PDF is empty');
+    }
+
+    const pdfBlob = rawBlob.type === 'application/pdf'
+      ? rawBlob
+      : new Blob([rawBlob], { type: 'application/pdf' });
+    const blobUrl = window.URL.createObjectURL(pdfBlob);
+    const safeTc = String(tcNumber).replace(/[/\\?%*:|"<>]/g, '_');
+    const fileName = `TC_${safeTc}.pdf`;
+
+    let openedWindow = null;
+    if (openInNewTab) {
+      openedWindow = window.open(blobUrl, '_blank');
+    }
+
+    if (download || (openInNewTab && !openedWindow)) {
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = fileName;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    }
+
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
+    return blobUrl;
   },
 
   /**
