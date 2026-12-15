@@ -656,6 +656,11 @@ const NewInventoryEntryForm = ({ masterData = {}, inventoryEntries = [], onSubmi
   const handleTcFileUpload = (e) => {
     const file = e.target.files[0];
     if (!file) return;
+    if (file.type !== 'application/pdf' && !/\.pdf$/i.test(file.name)) {
+      setNotification({ message: 'Only PDF files are allowed for the TC Document.', type: 'error' });
+      e.target.value = '';
+      return;
+    }
     if (file.size > 5 * 1024 * 1024) {
       setNotification({ message: 'File too large. Maximum 5 MB allowed.', type: 'error' });
       return;

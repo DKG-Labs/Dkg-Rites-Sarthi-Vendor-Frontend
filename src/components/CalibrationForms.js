@@ -4,6 +4,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Modal from './Modal';
 import vendorCalibrationService from '../services/vendorCalibrationService';
+import { isAzureBlobUrl, openStoredFile } from '../services/storedFileService';
 
 // Category-specific master options for names
 const NAME_OPTIONS = {
@@ -404,6 +405,9 @@ export const CalibrationGroupForm = ({
         console.error('Error opening base64 document:', err);
         window.open(filePath, '_blank');
       }
+    } else if (isAzureBlobUrl(filePath)) {
+      // Azure links are private now: read through the backend
+      openStoredFile(filePath).catch(err => console.error('Error opening calibration certificate:', err));
     } else {
       const url = vendorCalibrationService.getFileUrl(filePath);
       if (url) {

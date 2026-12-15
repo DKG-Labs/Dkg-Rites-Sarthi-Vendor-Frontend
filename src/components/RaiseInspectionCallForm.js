@@ -469,12 +469,17 @@ export const RaiseInspectionCallForm = ({
   const [loadingCompanies, setLoadingCompanies] = useState(false);
   const [loadingUnits, setLoadingUnits] = useState(false);
   const [loadingUnitDetails, setLoadingUnitDetails] = useState(false);
-  const [isPoiBlocked, setIsPoiBlocked] = useState(false);
+  const [poiBlockedRaw, setIsPoiBlocked] = useState(false);
   const [poiBlockMessage, setPoiBlockMessage] = useState('');
-  const [isCheckingPoiBlock, setIsCheckingPoiBlock] = useState(
+  const [checkingPoiBlockRaw, setIsCheckingPoiBlock] = useState(
     Boolean(formData.company_name && formData.unit_name)
   );
-  const [poiBlockCheckError, setPoiBlockCheckError] = useState('');
+  const [poiBlockCheckErrorRaw, setPoiBlockCheckError] = useState('');
+  // Pending cancellation / rejection charges block only Final calls; Raw Material and Process calls stay allowed
+  const paymentBlockApplies = formData.type_of_call === 'Final';
+  const isPoiBlocked = paymentBlockApplies && poiBlockedRaw;
+  const isCheckingPoiBlock = paymentBlockApplies && checkingPoiBlockRaw;
+  const poiBlockCheckError = paymentBlockApplies ? poiBlockCheckErrorRaw : '';
   const [poiCheckAttempt, setPoiCheckAttempt] = useState(0);
 
   // Notification state

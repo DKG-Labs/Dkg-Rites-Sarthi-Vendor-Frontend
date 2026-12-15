@@ -4,6 +4,7 @@ import { generateSleeperAnnexuresPDF } from '../../utils/generateSleeperAnnexure
 import { generateCallLetterPDF } from '../../utils/generateCallLetterPDF';
 import { downloadMergedIcAndCorrectionSlip } from '../../services/correctionSlipService';
 import SleeperCallDetailsView from '../../components/SleeperCallDetailsView';
+import { isAzureBlobUrl, fetchStoredFile } from '../../services/storedFileService';
 
 // Native SVG Icons to ensure 100% React 19 compatibility
 const SearchIcon = ({ size = 18, color = '#94a3b8' }) => (
@@ -614,8 +615,16 @@ const CallsCompletedDashboard = ({ plantId: propPlantId, initialCalls, onRefresh
             blobUrl = window.URL.createObjectURL(blob);
             isLocalBlob = true;
         } else if (response.url || response.blobUrl) {
-            blobUrl = response.url || response.blobUrl;
-            isLocalBlob = false;
+            const rawUrl = response.url || response.blobUrl;
+            if (isAzureBlobUrl(rawUrl)) {
+                // Azure links are private now: read through the backend and use a local copy
+                const blob = await fetchStoredFile(rawUrl);
+                blobUrl = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+                isLocalBlob = true;
+            } else {
+                blobUrl = rawUrl;
+                isLocalBlob = false;
+            }
         } else {
             throw new Error("Signed certificate data is empty.");
         }

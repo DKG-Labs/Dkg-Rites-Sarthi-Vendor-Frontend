@@ -3,6 +3,7 @@ import {
     getCandidateBaseUrls,
     getRailpadAuthToken,
 } from './railpadAnnexureGenerator.js';
+import { isAzureBlobUrl, fetchStoredFile } from '../services/storedFileService';
 
 /**
  * Downloads RailPad Annexures for a completed call:
@@ -145,7 +146,24 @@ export const generateRailpadAnnexurePDF = async (call, shouldDownload = true) =>
             }
         }
 
-        if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
+        // Azure links are private now: read through the backend and hand back a local object URL
+        if (isAzureBlobUrl(docData.blobUrl)) {
+            try {
+                const blob = await fetchStoredFile(docData.blobUrl);
+                const objUrl = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+                if (shouldDownload) {
+                    const link = document.createElement('a');
+                    link.href = objUrl;
+                    link.download = finalFileName;
+                    document.body.appendChild(link);
+                    link.click();
+                    document.body.removeChild(link);
+                }
+                return { success: true, blob, fileName: finalFileName, url: objUrl };
+            } catch {
+                // not readable: generate the annexure from system data below
+            }
+        } else if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
             if (shouldDownload) {
                 const link = document.createElement('a');
                 link.href = docData.blobUrl;

@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { BASE_URL, getAuthHeaders, apiService } from '../services/api';
+import { isAzureBlobUrl, fetchStoredFile } from '../services/storedFileService';
 import { applyMainIeRejections } from './offerListGenerator';
 
 // Helper for formatting date as DD.MM.YYYY
@@ -637,7 +638,23 @@ export const generateSleeperAnnexuresPDF = async (call, autoDownload = true) => 
                                     return { blobUrl, fileName };
                                 }
                             }
-                            if (targetAnnex.blobUrl) {
+                            if (targetAnnex.blobUrl && isAzureBlobUrl(targetAnnex.blobUrl)) {
+                                // Azure links are private now: read through the backend and use a local copy
+                                const fileName = targetAnnex.originalFileName || `Annexures_SLEEPER_${k}.pdf`;
+                                try {
+                                    const blob = await fetchStoredFile(targetAnnex.blobUrl);
+                                    const localUrl = window.URL.createObjectURL(new Blob([blob], { type: 'application/pdf' }));
+                                    if (autoDownload) {
+                                        const a = document.createElement('a');
+                                        a.href = localUrl;
+                                        a.download = fileName;
+                                        document.body.appendChild(a);
+                                        a.click();
+                                        document.body.removeChild(a);
+                                    }
+                                    return { blobUrl: localUrl, fileName };
+                                } catch (_) { /* not readable: try the next source */ }
+                            } else if (targetAnnex.blobUrl) {
                                 const fileName = targetAnnex.originalFileName || `Annexures_SLEEPER_${k}.pdf`;
                                 if (autoDownload) {
                                     const a = document.createElement('a');

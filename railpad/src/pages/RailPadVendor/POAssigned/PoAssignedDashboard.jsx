@@ -203,11 +203,13 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
     const poSrKey = poNo && srKey ? `${poNo}_${srKey}` : '';
     const hasActiveProcessCall = poSrKey ? activeProcessSrNos.has(poSrKey) : false;
     const hasActiveFinalCall   = poSrKey ? activeFinalSrNos.has(poSrKey)   : false;
-    const isDisabled = isPlantBlocked || (hasActiveProcessCall && hasActiveFinalCall) || effectiveCaseNoMissing || isAllDispatched || isDpDisabled;
+    // Pending charges block only Final calls: the row is fully blocked only when Process is also unavailable
+    const isPaymentFullyBlocked = isPlantBlocked && hasActiveProcessCall;
+    const isDisabled = isPaymentFullyBlocked || (hasActiveProcessCall && hasActiveFinalCall) || effectiveCaseNoMissing || isAllDispatched || isDpDisabled;
 
     let hoverMessage = '';
-    if (isPlantBlocked) {
-        hoverMessage = '⚠️ Call raising is blocked for this plant due to pending cancellation charges. Please clear payment details in the Payment Details Updating Module.';
+    if (isPaymentFullyBlocked) {
+        hoverMessage = '⚠️ A Process call is already active and Final calls are blocked due to pending cancellation / rejection charges. Please clear payment in the Payment Details Updating Module.';
     } else if (hasActiveProcessCall && hasActiveFinalCall) {
         hoverMessage = `⚠️ Both Process and Final inspection calls are already active for PO SR No. (${srKey}). Please wait for the current calls to complete.`;
     } else if (hasActiveProcessCall) {
@@ -220,6 +222,8 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
         hoverMessage = 'All ordered items under this PO Serial Number have already been dispatched / accepted.';
     } else if (isDpDisabled) {
         hoverMessage = `⚠️ ${dpInfo.reason || 'DP Date Cutoff Expired. Inspection calls can only be raised up to 5 days before DP Date.'}`;
+    } else if (isPlantBlocked) {
+        hoverMessage = '⚠️ Final calls (RPF) are blocked due to pending cancellation / rejection charges. You may still raise a Process call (RPP).';
     }
 
     return (
@@ -292,8 +296,8 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                             cursor: isDisabled ? 'not-allowed' : 'default'
                         }}
                         onClick={() => {
-                            if (isPlantBlocked) {
-                                onNotify?.('⚠️ Call raising is blocked for this plant due to pending cancellation charges. Please clear payment details in the Payment Details Updating Module.', 'error');
+                            if (isPaymentFullyBlocked) {
+                                onNotify?.(hoverMessage, 'error');
                             } else if (effectiveCaseNoMissing) {
                                 onNotify?.(`⚠️ Case Number is not available or N/A for PO No. ${poNo || ''}. Please contact RITES Administrator to update the Case Number.`, 'error');
                             } else if (isDpDisabled) {
@@ -324,20 +328,25 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                                 boxShadow: isDisabled ? 'none' : '0 2px 8px rgba(33,128,141,0.3)'
                             }}
                         >
-                            {isAllDispatched ? 'All Dispatched' : isPlantBlocked ? 'Raise Call (Blocked)' : (hasActiveProcessCall && hasActiveFinalCall) ? 'All Calls In Progress' : effectiveCaseNoMissing ? 'Raise Call (Disabled)' : isDpDisabled ? 'Cutoff Expired' : 'Raise Inspection Call'}
+                            {isAllDispatched ? 'All Dispatched' : isPaymentFullyBlocked ? 'Raise Call (Blocked)' : (hasActiveProcessCall && hasActiveFinalCall) ? 'All Calls In Progress' : effectiveCaseNoMissing ? 'Raise Call (Disabled)' : isDpDisabled ? 'Cutoff Expired' : 'Raise Inspection Call'}
                         </button>
                     </div>
-                    {(hasActiveProcessCall || hasActiveFinalCall) && !isAllDispatched && !isPlantBlocked && (
+                    {isPlantBlocked && !isPaymentFullyBlocked && !isDisabled && (
+                        <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
+                            ⚠️ Final blocked – payment pending
+                        </div>
+                    )}
+                    {(hasActiveProcessCall || hasActiveFinalCall) && !isAllDispatched && !isPaymentFullyBlocked && (
                         <div style={{ fontSize: 9.5, color: '#d97706', marginTop: 3, fontWeight: 700 }}>
                             {hasActiveProcessCall && hasActiveFinalCall ? '⚠️ Both Calls In Progress' : hasActiveProcessCall ? '⚠️ Process Call In Progress' : '⚠️ Final Call In Progress'}
                         </div>
                     )}
-                    {effectiveCaseNoMissing && !isAllDispatched && !(hasActiveProcessCall || hasActiveFinalCall) && !isPlantBlocked && (
+                    {effectiveCaseNoMissing && !isAllDispatched && !(hasActiveProcessCall || hasActiveFinalCall) && !isPaymentFullyBlocked && (
                         <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
                             ⚠️ Case No. Missing
                         </div>
                     )}
-                    {isDpDisabled && !isAllDispatched && !effectiveCaseNoMissing && !(hasActiveProcessCall || hasActiveFinalCall) && !isPlantBlocked && (
+                    {isDpDisabled && !isAllDispatched && !effectiveCaseNoMissing && !(hasActiveProcessCall || hasActiveFinalCall) && !isPaymentFullyBlocked && (
                         <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
                             ⚠️ DP Cutoff Expired
                         </div>
@@ -355,6 +364,7 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                         if (onRefreshData) onRefreshData();
                     }}
                     onSubmitInspectionCall={onSubmitInspectionCall}
+                    isPlantBlocked={isPlantBlocked}
                     activeProcessSrNos={activeProcessSrNos}
                     activeFinalSrNos={activeFinalSrNos}
                 />
@@ -578,7 +588,6 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
     const [poDataList, setPoDataList] = useState([]);
     const [notification, setNotification] = useState(null);
     const [isPlantBlocked, setIsPlantBlocked] = useState(false);
-    const [blockReason, setBlockReason] = useState('');
     const [activeProcessSrNos, setActiveProcessSrNos] = useState(new Set());
     const [activeFinalSrNos, setActiveFinalSrNos] = useState(new Set());
 
@@ -599,7 +608,6 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
             try {
                 const res = await inspectionCallService.checkPlantPaymentBlock(plantId, vendorCode);
                 setIsPlantBlocked(Boolean(res?.isBlocked));
-                setBlockReason(res?.message || 'Call raising is blocked for this plant due to pending cancellation charges.');
             } catch (err) {
                 console.error("Error checking plant payment block:", err);
             }
@@ -938,10 +946,10 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                     <span style={{ fontSize: '26px' }}>⚠️</span>
                     <div>
                         <div style={{ fontWeight: 800, color: '#991b1b', fontSize: '14px' }}>
-                            Call Raising is Blocked for this Plant
+                            Final Call Raising is Blocked for this Plant
                         </div>
                         <div style={{ color: '#b91c1c', fontSize: '13px', marginTop: '2px', lineHeight: 1.4 }}>
-                            {blockReason || 'This plant has pending cancellation charges due to a cancelled call. Call raising functionality is blocked until payment details are submitted and approved.'}
+                            This plant has pending cancellation / rejection charges. Final (RPF) calls are blocked until payment details are submitted and approved. Process (RPP) calls can still be raised.
                         </div>
                     </div>
                 </div>
