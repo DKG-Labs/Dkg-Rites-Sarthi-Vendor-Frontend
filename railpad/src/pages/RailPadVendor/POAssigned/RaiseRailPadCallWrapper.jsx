@@ -8,7 +8,10 @@ const RaiseRailPadCallWrapper = (props) => {
     const srKey = String(props.srItem?.itemSrNo || props.srItem?.srNo || '').trim();
     const poSrKey = props.poNo && srKey ? `${props.poNo}_${srKey}` : '';
     const isProcessBlocked = poSrKey ? props.activeProcessSrNos?.has(poSrKey) : false;
-    const isFinalBlocked   = poSrKey ? props.activeFinalSrNos?.has(poSrKey)   : false;
+    const isFinalActive    = poSrKey ? props.activeFinalSrNos?.has(poSrKey)   : false;
+    // Pending cancellation / rejection charges block only Final (RPF) calls; Process (RPP) stays allowed
+    const isFinalPaymentBlocked = Boolean(props.isPlantBlocked);
+    const isFinalBlocked   = isFinalActive || isFinalPaymentBlocked;
     const wrapperKey = `railpad_draft_call_type_${String(props.poNo || 'PO').replace(/[^a-zA-Z0-9_-]/g, '_')}_${props.srItem?.itemSrNo || props.srItem?.srNo || '1'}`;
     const [callType, setCallType] = useState(() => {
         try {
@@ -96,7 +99,18 @@ const RaiseRailPadCallWrapper = (props) => {
                         </div>
                     </div>
                 )}
-                {callType === 'FINAL' && isFinalBlocked && (
+                {callType === 'FINAL' && isFinalPaymentBlocked && (
+                    <div role="alert" style={{ margin: '0 20px 4px', padding: '12px 16px', background: '#fef2f2', border: '1px solid #f87171', borderRadius: '8px', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
+                        <span style={{ fontSize: '18px', flexShrink: 0 }}>⚠️</span>
+                        <div>
+                            <div style={{ fontWeight: 700, color: '#991b1b', fontSize: '13px' }}>Final Call Blocked – Payment Pending</div>
+                            <div style={{ color: '#7f1d1d', fontSize: '12px', marginTop: '4px' }}>
+                                Cancellation / rejection charges are pending for this plant. Clear them in the Payment Details Updating Module to raise a Final call. You can still raise a Process call.
+                            </div>
+                        </div>
+                    </div>
+                )}
+                {callType === 'FINAL' && isFinalActive && !isFinalPaymentBlocked && (
                     <div style={{ margin: '0 20px 4px', padding: '12px 16px', background: '#fef3c7', border: '1px solid #f59e0b', borderRadius: '8px', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
                         <span style={{ fontSize: '18px', flexShrink: 0 }}>⚠️</span>
                         <div>

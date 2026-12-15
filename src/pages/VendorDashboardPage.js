@@ -39,6 +39,7 @@ import { generateCallLetterPDF } from '../utils/generateCallLetterPDF';
 import jsPDF from 'jspdf';
 import * as pdfjsLib from 'pdfjs-dist';
 import { getBaseUrl } from '../services/apiConfig';
+import { isAzureBlobUrl, openStoredFile } from '../services/storedFileService';
 import useVendorWorkflow from '../hooks/useVendorWorkflow';
 import inspectionCallService from '../services/inspectionCallService';
 import poAssignedService from '../services/poAssignedService';
@@ -2511,16 +2512,23 @@ const VendorDashboardPage = ({ onBack }) => {
         }
 
         if (docData.blobUrl && !String(docData.blobUrl).includes('/ic-annexures/download/')) {
-          const link = document.createElement('a');
-          link.href = docData.blobUrl;
-          link.download = fileName;
-          link.target = '_blank';
-          link.rel = 'noopener noreferrer';
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          showNotification(`Annexure for ${cleanCallNo} opened successfully!`, 'success');
-          return;
+          try {
+            if (isAzureBlobUrl(docData.blobUrl)) {
+              // Azure links are private now: read through the backend
+              await openStoredFile(docData.blobUrl, fileName);
+            } else {
+              const link = document.createElement('a');
+              link.href = docData.blobUrl;
+              link.download = fileName;
+              link.target = '_blank';
+              link.rel = 'noopener noreferrer';
+              document.body.appendChild(link);
+              link.click();
+              document.body.removeChild(link);
+            }
+            showNotification(`Annexure for ${cleanCallNo} opened successfully!`, 'success');
+            return;
+          } catch (_) { /* fall back to generating the annexure below */ }
         }
       }
 

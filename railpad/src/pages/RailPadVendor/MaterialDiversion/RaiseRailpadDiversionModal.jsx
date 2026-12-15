@@ -9,6 +9,7 @@ import axios from 'axios';
 import diversionService, { diversionErrorMessage } from '../../../services/diversionService';
 import poAssignedService from '../../../services/poAssignedService';
 import { API_BASE_URL } from '../../../services/config';
+import { isAzureBlobUrl, openStoredFile } from '../../../services/storedFileService';
 import './ercDiversionForm.css';
 
 const authHeaders = () => {
@@ -529,7 +530,9 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
         const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
         window.open(URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })), '_blank');
       } else if (cert?.url) {
-        window.open(cert.url, '_blank');
+        // Azure links are private now: read through the backend
+        if (isAzureBlobUrl(cert.url)) await openStoredFile(cert.url);
+        else window.open(cert.url, '_blank');
       } else {
         showToast('The IC certificate is not available in storage', 'error');
       }
