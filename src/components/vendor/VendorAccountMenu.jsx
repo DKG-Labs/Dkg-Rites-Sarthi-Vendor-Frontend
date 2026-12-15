@@ -535,7 +535,7 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'erc', vendorName, vendorC
           </span>
         </div>
         <div style={{ height: 1, margin: '0 4px 6px', background: colors.border }} />
-        <MenuItem icon="profile" label="View profile" onClick={() => openView('profile')} />
+        <MenuItem icon="profile" label="View profile" onClick={() => { openView('profile'); showCompleteProfile(); }} />
         <MenuItem icon="password" label="Change password" onClick={() => openView('password')} />
         <div style={{ height: 1, margin: '6px 4px', background: colors.border }} />
         <MenuItem icon="logout" label="Log out" danger onClick={() => { setMenuOpen(false); onLogout?.(); }} />
@@ -719,7 +719,7 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'erc', vendorName, vendorC
                   { key: 'view', title: 'View', subtitle: 'View vendor details', icon: 'view', foreground: '#15803d', background: '#ecfdf5', border: '#a7f3d0' },
                   { key: 'edit', title: 'Edit', subtitle: 'Update vendor details', icon: 'edit', foreground: colors.blue, background: '#eff6ff', border: '#bfdbfe' },
                   { key: 'delete', title: 'Delete', subtitle: 'Deactivate account', icon: 'delete', foreground: colors.red, background: '#fef2f2', border: '#fecaca' }
-                ].map(action => <button key={action.key} type="button" onClick={() => { if (action.key === 'edit') startProfileEdit(); else if (action.key === 'view') showCompleteProfile(); else confirmDeactivateAccount(); }} style={{ minHeight: 128, padding: 14, display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 8, border: `1px solid ${action.border}`, borderRadius: 13, background: action.background, color: action.foreground, cursor: 'pointer' }}>
+                ].filter(action => action.key === 'view').map(action => <button key={action.key} type="button" onClick={() => { if (action.key === 'edit') startProfileEdit(); else if (action.key === 'view') showCompleteProfile(); else confirmDeactivateAccount(); }} style={{ minHeight: 128, padding: 14, display: 'grid', justifyItems: 'center', alignContent: 'center', gap: 8, border: `1px solid ${action.border}`, borderRadius: 13, background: action.background, color: action.foreground, cursor: 'pointer' }}>
                   <span style={{ width: 42, height: 42, display: 'grid', placeItems: 'center', borderRadius: '50%', border: `1px solid ${action.border}`, background: '#fff' }}>
                     <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                       {action.icon === 'view' && <><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></>}
