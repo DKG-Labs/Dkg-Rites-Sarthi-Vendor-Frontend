@@ -13,6 +13,10 @@ import NCRGRSPFinalInspectionCall from './NCRGRSPFinalInspectionCall';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
+// One process batch = batch no + production day. Plants reuse batch numbers on different days
+// ("28 + 14" on 18-Nov and 21-Nov are different batches), so the number alone must never be the key.
+const batchKey = (batchNo, productionDate) => `${String(batchNo || '').trim()}@${productionDate || ''}`;
+
 const RAIL_PAD_TYPES = [
     '6.00mm GRSP',
     '10.00mm GRSP',
@@ -285,8 +289,7 @@ const RaiseRailPadInspectionCallForm = ({
                 const sel = {};
                 (l.batches || []).forEach(b => {
                     const qty = Number(b.quantity || b.qtyToUse || 0);
-                    const key = b.batchNo || b.declarationBatchId || b.id;
-                    if (key) sel[key] = qty;
+                    if (b.batchNo) { const key = batchKey(b.batchNo, b.productionDate); sel[key] = (sel[key] || 0) + qty; }
                 });
                 return {
                     id: l.id || lIdx + 1,
@@ -330,8 +333,7 @@ const RaiseRailPadInspectionCallForm = ({
                     const sel = {};
                     (l.batches || []).forEach(b => {
                         const qty = Number(b.quantity || b.qtyToUse || 0);
-                        const key = b.batchNo || b.declarationBatchId || b.id;
-                        if (key) sel[key] = qty;
+                        if (b.batchNo) { const key = batchKey(b.batchNo, b.productionDate); sel[key] = (sel[key] || 0) + qty; }
                     });
                     return {
                         id: l.id || lIdx + 1,
@@ -492,8 +494,8 @@ const RaiseRailPadInspectionCallForm = ({
                         ? Math.max(0, Math.min(Number(b.qtyAccepted), netAccepted))
                         : netAccepted;
 
-                    const bKey = b.declarationBatchId || b.id || b.batchNo;
-                    const existingBatch = grouped[dateStr].find(eb => eb.batchNo === b.batchNo && (eb.drawingNo === b.drawingNo || String(eb.id) === String(bKey)));
+                    const bKey = batchKey(b.batchNo, dateStr);
+                    const existingBatch = grouped[dateStr].find(eb => String(eb.id) === bKey);
                     if (existingBatch) {
                         existingBatch.acceptedQty += finalAccepted;
                         existingBatch.quantity += finalAccepted;
@@ -518,8 +520,8 @@ const RaiseRailPadInspectionCallForm = ({
                             if (!grouped[dateStr]) {
                                 grouped[dateStr] = [];
                             }
-                            const bKey = b.declarationBatchId || b.infoId || b.id || b.batchNo;
-                            const existing = grouped[dateStr].find(eb => eb.batchNo === b.batchNo && (String(eb.id) === String(bKey) || eb.drawingNo === b.drawingNo));
+                            const bKey = batchKey(b.batchNo, dateStr);
+                            const existing = grouped[dateStr].find(eb => String(eb.id) === bKey);
                             const bQty = Number(b.quantity || b.qtyToUse || 0);
                             if (!existing) {
                                 grouped[dateStr].push({
@@ -577,8 +579,10 @@ const RaiseRailPadInspectionCallForm = ({
                         (lot.batches || []).forEach(b => {
                             const dateStr = b.productionDate || new Date().toISOString().split('T')[0];
                             if (!grouped[dateStr]) grouped[dateStr] = [];
-                            const bKey = b.declarationBatchId || b.infoId || b.id || b.batchNo;
+                            const bKey = batchKey(b.batchNo, dateStr);
                             const bQty = Number(b.quantity || b.qtyToUse || 0);
+                            const dup = grouped[dateStr].find(eb => String(eb.id) === bKey);
+                            if (dup) { dup.acceptedQty += bQty; dup.quantity += bQty; return; }
                             grouped[dateStr].push({
                                 id: bKey,
                                 infoId: bKey,
@@ -770,28 +774,25 @@ const RaiseRailPadInspectionCallForm = ({
                 createdBy: userId,
                 updatedBy: userId,
                 lots: lots.map(lot => {
+                    // Every selected batch is saved: the key is batch no + production day, so two batches that share
+                    // a number (different days) are both kept and the batches add up to the lot size.
                     const batchList = [];
-                    const seenBatchKeys = new Set();
-
-                    Object.entries(lot.selectedBatches || {}).forEach(([batchId, qty]) => {
+                    Object.entries(lot.selectedBatches || {}).forEach(([key, qty]) => {
+                        const q = parseInt(qty) || 0;
+                        if (q <= 0) return;
                         let batchInfo = null;
                         (inventory || []).forEach(group => {
-                            const found = (group.batches || []).find(b => String(b.infoId) === String(batchId) || String(b.id) === String(batchId) || b.batchNo === batchId);
+                            const found = (group.batches || []).find(b => String(b.id) === String(key));
                             if (found) batchInfo = { ...found, productionDate: group.castingDate };
                         });
-
-                        const effectiveBatchNo = batchInfo?.batchNo || batchId;
-                        if (!seenBatchKeys.has(effectiveBatchNo)) {
-                            seenBatchKeys.add(effectiveBatchNo);
-                            seenBatchKeys.add(String(batchId));
-                            batchList.push({
-                                batchNo: effectiveBatchNo,
-                                drawingNo: batchInfo?.drawingNo || drawingNo,
-                                quantity: parseInt(qty),
-                                qtyToUse: parseInt(qty),
-                                productionDate: batchInfo?.productionDate || desiredDate
-                            });
-                        }
+                        const [keyBatchNo, keyDate] = String(key).split('@');
+                        batchList.push({
+                            batchNo: batchInfo?.batchNo || keyBatchNo,
+                            drawingNo: batchInfo?.drawingNo || drawingNo,
+                            quantity: q,
+                            qtyToUse: q,
+                            productionDate: batchInfo?.productionDate || keyDate || desiredDate
+                        });
                     });
 
                     return {
