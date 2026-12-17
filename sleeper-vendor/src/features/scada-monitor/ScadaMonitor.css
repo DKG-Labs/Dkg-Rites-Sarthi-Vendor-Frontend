@@ -27,7 +27,7 @@
 .scada-table-card { padding: 0; overflow: hidden; }
 .scada-table-wrap { overflow: auto; max-height: 600px; -webkit-overflow-scrolling: touch; }
 .scada-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.scada-table th { position: sticky; top: 0; z-index: 1; background: #f8fafc; color: #64748b; padding: 12px 14px; font-size: 11px; font-weight: 800; text-align: left; white-space: nowrap; border-bottom: 1px solid #e2e8f0; }
+.scada-table th { position: sticky; top: 0; z-index: 1; background: #166534; color: #ffffff; padding: 12px 14px; font-size: 11px; font-weight: 800; text-align: left; white-space: nowrap; border-bottom: 1px solid #14532d; }
 .scada-table td { padding: 11px 14px; color: #1e293b; white-space: nowrap; border-bottom: 1px solid #f1f5f9; }
 .scada-table tbody tr:nth-child(even) { background: #f9fafb; }
 .scada-table tbody tr:hover { background: #f0fdf4; }
