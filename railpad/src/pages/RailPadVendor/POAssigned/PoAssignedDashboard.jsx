@@ -209,11 +209,11 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
 
     let hoverMessage = '';
     if (isPaymentFullyBlocked) {
-        hoverMessage = '⚠️ A Process call is already active and Final calls are blocked due to pending cancellation / rejection charges. Please clear payment in the Payment Details Updating Module.';
+        hoverMessage = '⚠️ 5 Process calls are already pending and Final calls are blocked due to pending cancellation / rejection charges. Please clear payment in the Payment Details Updating Module.';
     } else if (hasActiveProcessCall && hasActiveFinalCall) {
-        hoverMessage = `⚠️ Both Process and Final inspection calls are already active for PO SR No. (${srKey}). Please wait for the current calls to complete.`;
+        hoverMessage = `⚠️ 5 Process calls and a Final call are already pending for PO SR No. (${srKey}). Please wait for the current calls to proceed.`;
     } else if (hasActiveProcessCall) {
-        hoverMessage = `⚠️ A Process call (RPP) is already active for PO SR No. (${srKey}). You may still raise a Final call (RPF).`;
+        hoverMessage = `⚠️ 5 Process calls (RPP) are already pending for PO SR No. (${srKey}). You may still raise a Final call (RPF).`;
     } else if (hasActiveFinalCall) {
         hoverMessage = `⚠️ A Final call (RPF) is already active for PO SR No. (${srKey}). You may still raise a Process call (RPP).`;
     } else if (effectiveCaseNoMissing) {
@@ -623,6 +623,11 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                     const cleanVendorCode = (vendorCode || '').replace(/^:/, '');
                     const calls = await inspectionCallService.getByVendor(cleanVendorCode);
                     const BLOCK_ACTIONS = new Set(['CREATED', 'VERIFY', 'MAIN_IE_SCHEDULE_CALL', 'INITIATE_CALL']);
+                    // Process (RPP): up to MAX_PENDING_PROCESS_CALLS pending per plant + PO Sr (backend RailProcessCallLimitValidator); Final: one at a time
+                    const MAX_PENDING_PROCESS_CALLS = 5;
+                    const normPlant = (v) => String(v || '').replace(/^:/, '').trim().toUpperCase();
+                    const currentPlant = normPlant(plantId);
+                    const processCounts = new Map();
                     const activeProcess = new Set();
                     const activeFinal = new Set();
                     (Array.isArray(calls) ? calls : (calls?.responseData || []))
@@ -637,8 +642,14 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                             const key = `${po}_${sr}`;
                             const type = (c.callType || '').toUpperCase();
                             const prefix = (c.callNo || c.call_no || '').toUpperCase().slice(0, 3);
-                            if (type === 'PROCESS' || prefix === 'RPP') activeProcess.add(key);
-                            else activeFinal.add(key);
+                            if (type === 'PROCESS' || prefix === 'RPP') {
+                                // count only this plant's calls (a call without a plant still counts, to stay safe)
+                                const callPlant = normPlant(c.plantId || c.plant_id);
+                                if (currentPlant && callPlant && callPlant !== currentPlant) return;
+                                const n = (processCounts.get(key) || 0) + 1;
+                                processCounts.set(key, n);
+                                if (n >= MAX_PENDING_PROCESS_CALLS) activeProcess.add(key);
+                            } else activeFinal.add(key);
                         });
                     setActiveProcessSrNos(activeProcess);
                     setActiveFinalSrNos(activeFinal);

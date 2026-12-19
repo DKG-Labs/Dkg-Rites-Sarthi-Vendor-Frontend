@@ -92,9 +92,9 @@ const RaiseRailPadCallWrapper = (props) => {
                     <div style={{ margin: '0 20px 4px', padding: '12px 16px', background: '#fef3c7', border: '1px solid #f59e0b', borderRadius: '8px', display: 'flex', alignItems: 'flex-start', gap: '10px' }}>
                         <span style={{ fontSize: '18px', flexShrink: 0 }}>⚠️</span>
                         <div>
-                            <div style={{ fontWeight: 700, color: '#92400e', fontSize: '13px' }}>Process Call Awaiting Verification / Scheduling</div>
+                            <div style={{ fontWeight: 700, color: '#92400e', fontSize: '13px' }}>Process Call Limit Reached</div>
                             <div style={{ color: '#78350f', fontSize: '12px', marginTop: '4px' }}>
-                                A Process inspection call for SR No. {srKey} is currently under review or awaiting scheduling. You can raise a new Process call once the existing call proceeds to inspection, is cancelled, or withdrawn.
+                                5 Process inspection calls for SR No. {srKey} are already under review or awaiting scheduling. You can raise a new Process call once one of them proceeds to inspection, is cancelled, or withdrawn.
                             </div>
                         </div>
                     </div>
