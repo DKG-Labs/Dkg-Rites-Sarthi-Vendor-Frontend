@@ -2143,8 +2143,8 @@ const NCRGRSPFinalInspectionCall = ({
         totalOfferedQty,
         totalQty: totalOfferedQty,
         drawingRequirementSummary: drawingSummaryData,
-        lots: lots.map(l => ({
-          lotNo: l.lotName || l.lotId,
+        lots: lots.map((l, lIdx) => ({
+          lotNo: (String(l.lotName || l.lotId || '').trim()) || `Lot ${lIdx + 1}`,
           lotSize: (l.rows || []).reduce((sum, r) => sum + (parseInt(r.qtyToUse) || 0), 0),
           batches: (l.rows || []).map(r => ({
             batchNo: r.batchNo,
@@ -2155,8 +2155,8 @@ const NCRGRSPFinalInspectionCall = ({
             balanceQty: Math.max(0, getBatchDrawingAvailableQty(r.batchNo, r.drawingNo) - (parseInt(r.qtyToUse) || 0))
           }))
         })),
-        lotFormations: lots.map(l => ({
-          lotId: l.lotName || l.lotId,
+        lotFormations: lots.map((l, lIdx) => ({
+          lotId: (String(l.lotName || l.lotId || '').trim()) || `Lot ${lIdx + 1}`,
           rows: l.rows.map(r => ({
             batchNo: r.batchNo,
             drawingNo: r.drawingNo,
@@ -2419,7 +2419,8 @@ const NCRGRSPFinalInspectionCall = ({
                       if (catalog[val]) {
                         setNcrgrspType(val);
                       }
-                      setLots([{ id: 1, rows: [] }]);
+                      // reset keeps a lot name: a nameless lot was saved with lot_no NULL and broke IE final inspection
+                      setLots([{ id: 1, stableId: `lot_stable_1_${Date.now()}`, lotId: 'Lot 1', lotName: 'Lot 1', lotIndex: 0, rows: [] }]);
                     }}
                     style={selectStyle}
                   >

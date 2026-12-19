@@ -796,7 +796,7 @@ const RaiseRailPadInspectionCallForm = ({
                     });
 
                     return {
-                        lotNo: lot.lotNo,
+                        lotNo: String(lot.lotNo || '').trim() || `LOT-${lots.indexOf(lot) + 1}`,
                         lotSize: getLotSum(lot),
                         batches: batchList
                     };
