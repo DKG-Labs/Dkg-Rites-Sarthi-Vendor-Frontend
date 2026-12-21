@@ -6,6 +6,27 @@ import { BASE_URL } from '../../../services/api';
 // Lot rejected (failed water cube / MR test): same colours as the badge on the Production Declaration list
 const LOT_REJECTED_COLORS = { background: '#fef2f2', color: '#991b1b', border: '#fecaca' };
 
+// Keeps existing DB sleeper IDs for unchanged sleeper numbers while adding new/renamed numbers as id: 0
+// (filtering _originalSleeperList alone silently dropped sleepers when a bench/gang was edited or renamed).
+const buildMergedSleeperList = (sleeperNos, originalSleeperList) => {
+    const existingByNo = new Map();
+    if (Array.isArray(originalSleeperList)) {
+        originalSleeperList.forEach(s => {
+            if (!s || s.sleeperNo == null) return;
+            const key = String(s.sleeperNo);
+            if (!existingByNo.has(key)) existingByNo.set(key, []);
+            existingByNo.get(key).push(s);
+        });
+    }
+    return (sleeperNos || []).map(no => {
+        const bucket = existingByNo.get(String(no));
+        if (bucket && bucket.length > 0) {
+            return bucket.shift();
+        }
+        return { id: 0, sleeperNo: no };
+    });
+};
+
 const EditableSleeperTags = ({ sleepers, onChange, isReadOnly, rejected = false, rejectedReason }) => {
     const [editingIndex, setEditingIndex] = useState(null);
     const [editValue, setEditValue] = useState('');
@@ -3201,10 +3222,7 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
                                                             finalSleepers = finalSleepers || [];
 
                                                             const originalSleeperList = (isOriginalBench && !isTurnout) ? group._originalSleeperList : null;
-                                                            const validSet = new Set(finalSleepers);
-                                                            const filteredSleeperList = (originalSleeperList && Array.isArray(originalSleeperList))
-                                                                ? originalSleeperList.filter(s => validSet.has(s.sleeperNo))
-                                                                : finalSleepers.map(s => ({ id: 0, sleeperNo: s }));
+                                                            const filteredSleeperList = buildMergedSleeperList(finalSleepers, originalSleeperList);
                                                             
                                                             return {
                                                                 id: group.id || 0,
@@ -3251,10 +3269,7 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
                                                 sleepers = sleepers || [];
                                                 const explicitRft = entry.totalRmt ? parseFloat(entry.totalRmt) : 0;
 
-                                                const validSetLong = new Set(sleepers);
-                                                const filteredLongSleeperList = (entry._originalSleeperList && !isTurnout && Array.isArray(entry._originalSleeperList))
-                                                    ? entry._originalSleeperList.filter(s => validSetLong.has(s.sleeperNo))
-                                                    : sleepers.map(s => ({ id: 0, sleeperNo: s }));
+                                                const filteredLongSleeperList = buildMergedSleeperList(sleepers, !isTurnout ? entry._originalSleeperList : null);
 
                                                 return {
                                                     id: entry.originalId || 0,

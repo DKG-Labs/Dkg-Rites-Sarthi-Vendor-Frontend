@@ -48,8 +48,7 @@ const PaymentDetailsDashboard = ({ plantId: propPlantId, vendorCode: propVendorC
 
     const [cancelledCalls, setCancelledCalls] = useState([]);
     const [loading, setLoading] = useState(false);
-    const [paymentStatusFilter, setPaymentStatusFilter] = useState('all');
-    const [showOldApproved] = useState(false);
+    const [paymentStatusFilter, setPaymentStatusFilter] = useState('Payment Pending');
     const [searchTerm, setSearchTerm] = useState('');
     const [paymentRedirectCall, setPaymentRedirectCall] = useState(null);
 
@@ -228,9 +227,6 @@ const PaymentDetailsDashboard = ({ plantId: propPlantId, vendorCode: propVendorC
     };
 
     const filteredPaymentItems = useMemo(() => {
-        const thirtyDaysAgo = new Date();
-        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-
         return allCombinedPaymentItems.filter(item => {
             const approved = isPaymentApproved(item.payment_status);
 
@@ -252,14 +248,9 @@ const PaymentDetailsDashboard = ({ plantId: propPlantId, vendorCode: propVendorC
                 if (!matches) return false;
             }
 
-            if (approved && !showOldApproved) {
-                const approvedDate = item.approved_date ? new Date(item.approved_date) : new Date(item.call_date);
-                if (approvedDate < thirtyDaysAgo) return false;
-            }
-
             return true;
         });
-    }, [allCombinedPaymentItems, paymentStatusFilter, searchTerm, showOldApproved]);
+    }, [allCombinedPaymentItems, paymentStatusFilter, searchTerm]);
 
     // Pagination calculations
     const totalItems = filteredPaymentItems.length;
@@ -392,24 +383,6 @@ const PaymentDetailsDashboard = ({ plantId: propPlantId, vendorCode: propVendorC
                         padding: '3px',
                         border: '1px solid #e2e8f0'
                     }}>
-                        <button
-                            type="button"
-                            onClick={() => setPaymentStatusFilter('all')}
-                            style={{
-                                padding: '5px 12px',
-                                borderRadius: '6px',
-                                border: 'none',
-                                background: paymentStatusFilter === 'all' ? '#ffffff' : 'transparent',
-                                color: paymentStatusFilter === 'all' ? '#0f172a' : '#64748b',
-                                fontWeight: 700,
-                                fontSize: '12px',
-                                cursor: 'pointer',
-                                boxShadow: paymentStatusFilter === 'all' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-                                transition: 'all 0.15s'
-                            }}
-                        >
-                            All ({allCombinedPaymentItems.length})
-                        </button>
                         <button
                             type="button"
                             onClick={() => setPaymentStatusFilter('Payment Pending')}
@@ -556,8 +529,12 @@ const PaymentDetailsDashboard = ({ plantId: propPlantId, vendorCode: propVendorC
                                         </td>
                                         <td>{formatDateDDMMYY(row.call_date)}</td>
                                         <td>
-                                            <span style={{ fontWeight: 600 }}>{row.po_no}</span>
-                                            {row.po_sr && <span style={{ color: '#64748b', fontSize: '11px', marginLeft: '4px' }}>({row.po_sr})</span>}
+                                            {/* PO / Sr. once, e.g. 61255256102272/001 (po_sr may already carry the PO no.) */}
+                                            <span style={{ fontWeight: 600 }}>
+                                                {row.po_sr
+                                                    ? (String(row.po_sr).includes('/') ? row.po_sr : `${row.po_no || ''}/${row.po_sr}`)
+                                                    : (row.po_no || '-')}
+                                            </span>
                                         </td>
                                         <td>
                                             <span style={{ fontWeight: 600, color: '#334155' }}>
