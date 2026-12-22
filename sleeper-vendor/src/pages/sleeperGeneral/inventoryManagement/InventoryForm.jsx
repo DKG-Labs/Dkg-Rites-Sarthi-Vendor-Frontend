@@ -385,7 +385,7 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
         if (isSubmitting) return;
         setIsSubmitting(true);
 
-        const userId = sessionStorage.getItem('userId') || 0;
+        const userId = sessionStorage.getItem('userId') || localStorage.getItem('userId') || 0;
         const vendorCode = localStorage.getItem('vendorCode') || sessionStorage.getItem('vendorCode');
         const selectedPlant = JSON.parse(localStorage.getItem('selectedPlant'));
         const plantId = selectedPlant ? selectedPlant.plantId : '';
