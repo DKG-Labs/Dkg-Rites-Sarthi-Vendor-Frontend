@@ -12,20 +12,23 @@ const InventoryUsedForm = ({
 }) => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     
-    // Sub-types based on material
+    // Sub-types based on material (synced with InventoryForm procured options + legacy values)
     const getSubTypes = (id) => {
         switch (id) {
-            case 'hts-wire': return ['9.5mm', '4mm', '5mm'];
+            case 'hts-wire': return ['3ply 3mm', '9.5mm', '4mm', '5mm'];
             case 'cement': return ['OPC 53', 'PPC', 'PSC'];
-            case 'aggregates': return ['CA1', 'CA2', 'Fine Aggregate'];
-            case 'sgci-insert': return ['RT-381', 'RT-2501'];
+            case 'aggregates': return ['CA1', 'CA2', 'FA', 'Fine Aggregate'];
+            case 'sgci-insert': return ['T-6901', 'T-3815', 'T-3705', 'RT-381', 'RT-2501'];
             case 'dowel': return ['Type A', 'Type B'];
             case 'admixture': return ['Type 1', 'Type 2'];
             default: return ['Default'];
         }
     };
 
-    const subTypes = getSubTypes(material.id);
+    const baseSubTypes = getSubTypes(material.id);
+    const subTypes = initialData?.subType && !baseSubTypes.includes(initialData.subType)
+        ? [initialData.subType, ...baseSubTypes]
+        : baseSubTypes;
 
     const [formData, setFormData] = useState(() => {
         if (initialData) {
@@ -84,7 +87,7 @@ const InventoryUsedForm = ({
                     let factor = 50; // Fallback CA1
                     if (formData.subType === 'CA2') {
                         factor = approvedMix ? (Number(approvedMix.ca2) || 300) * volumePerSleeper : 30;
-                    } else if (formData.subType === 'Fine Aggregate') {
+                    } else if (formData.subType === 'FA' || formData.subType === 'Fine Aggregate') {
                         factor = approvedMix ? (Number(approvedMix.fa) || 450) * volumePerSleeper : 45;
                     } else { // CA1
                         factor = approvedMix ? (Number(approvedMix.ca1) || 500) * volumePerSleeper : 50;
