@@ -3,7 +3,6 @@ import InventoryTable from './InventoryTable';
 import { validateDuplicateDocs } from './inventoryUtils';
 import { FormDate, FormSelect, FormInput, FormFile } from './VirginMaterial';
 
-const CB_TYPES = ['N-765', 'N-330', 'N-650', 'N-326', 'N-110'];
 
 const EMPTY = {
     dateOfReceipt: '', type: '', sourceOfSupply: '',
@@ -22,15 +21,14 @@ const CarbonBlack = ({ entries, setEntries, approvedSuppliers, sourceObjects, al
 
     const availableSuppliers = React.useMemo(() => {
         if (sourceObjects && sourceObjects.length > 0) {
-            const filtered = sourceObjects.filter(src => 
-                src.materialName?.trim().toLowerCase() === 'carbon black' && 
-                src.materialType?.trim().toLowerCase() === form.type?.trim().toLowerCase()
+            const filtered = sourceObjects.filter(src => ['VERIFIED', 'APPROVED', 'COMPLETED'].includes(String(src.status || '').toUpperCase()) && 
+                src.materialName?.trim().toLowerCase() === 'carbon black'
             );
             const names = [...new Set(filtered.map(src => src.supplierName).filter(Boolean))];
             return names;
         }
         return [];
-    }, [sourceObjects, form.type]);
+    }, [sourceObjects]);
 
     const validate = () => {
         const errs = {};
@@ -87,7 +85,7 @@ const CarbonBlack = ({ entries, setEntries, approvedSuppliers, sourceObjects, al
                     entries={entries}
                     columns={[
                         { key: 'dateOfReceipt', label: 'Date of Receipt' },
-                        { key: 'type', label: 'Grade' },
+                        { key: 'type', label: 'Type' },
                         { key: 'sourceOfSupply', label: 'Source' },
                         { key: 'invoiceNumber', label: 'Invoice No.' },
                         { key: 'quantity', label: 'Qty (Kg)', numeric: true },
@@ -106,7 +104,7 @@ const CarbonBlack = ({ entries, setEntries, approvedSuppliers, sourceObjects, al
                     <form onSubmit={handleSubmit}>
                         <div className="inv-form-grid">
                             <FormDate label="Date of Receipt" value={form.dateOfReceipt} onChange={v => set('dateOfReceipt', v)} error={errors.dateOfReceipt} />
-                            <FormSelect label="Type / Grade" value={form.type} options={CB_TYPES} onChange={v => set('type', v)} error={errors.type} />
+                            <FormInput label="Type" value={form.type} onChange={v => set('type', v)} error={errors.type} placeholder="Enter type of raw material" />
                             <FormSelect label="Source of Supply" value={form.sourceOfSupply} options={availableSuppliers} onChange={v => set('sourceOfSupply', v)} error={errors.sourceOfSupply} placeholder="Select approved supplier" />
                             <FormInput label="Invoice Number" value={form.invoiceNumber} onChange={v => set('invoiceNumber', v)} error={errors.invoiceNumber} placeholder="e.g. BC/TX/9932" />
                             <FormInput label="E-way Bill Number" value={form.ewayBillNumber} onChange={v => set('ewayBillNumber', v)} error={errors.ewayBillNumber} placeholder="Numeric" />

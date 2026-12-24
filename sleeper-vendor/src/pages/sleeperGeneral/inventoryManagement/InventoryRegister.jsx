@@ -8,10 +8,10 @@ const InventoryRegister = ({ material, procuredEntries = [], usedEntries = [] })
     // Sub-types based on material
     const getSubTypes = (id) => {
         switch (id) {
-            case 'hts-wire': return ['9.5mm', '4mm', '5mm'];
+            case 'hts-wire': return ['3-ply 3 mm', '7-ply 9.5 mm'];
             case 'cement': return ['OPC 53', 'PPC', 'PSC'];
             case 'aggregates': return ['CA1', 'CA2', 'Fine Aggregate'];
-            case 'sgci-insert': return ['RT-381', 'RT-2501'];
+            case 'sgci-insert': return ['T-6901', 'T-381'];
             case 'dowel': return ['Type A', 'Type B'];
             case 'admixture': return ['Type 1', 'Type 2'];
             default: return ['Default'];
@@ -27,7 +27,8 @@ const InventoryRegister = ({ material, procuredEntries = [], usedEntries = [] })
         
         // Match with available subTypes to standardise
         typeVal = String(typeVal).trim();
-        const matched = subTypes.find(st => typeVal.toLowerCase().includes(st.toLowerCase()) || st.toLowerCase().includes(typeVal.toLowerCase()));
+        const norm = (v) => String(v).toLowerCase().replace(/[\s-]/g, ''); // '3ply 3mm' ≈ '3-ply 3 mm'
+        const matched = typeVal && subTypes.find(st => norm(typeVal).endsWith(norm(st)) || norm(st).endsWith(norm(typeVal)));
         return matched || typeVal || subTypes[0];
     };
 
@@ -62,7 +63,8 @@ const InventoryRegister = ({ material, procuredEntries = [], usedEntries = [] })
 
         verifiedUsed.forEach(entry => {
             const dateVal = entry.date;
-            const sub = entry.subType || subTypes[0];
+            const usedNorm = String(entry.subType || '').toLowerCase().replace(/[\s-]/g, '');
+            const sub = (usedNorm && subTypes.find(st => { const n = st.toLowerCase().replace(/[\s-]/g, ''); return n.endsWith(usedNorm) || usedNorm.endsWith(n); })) || entry.subType || subTypes[0];
             const qty = Number(entry.qty || 0);
 
             transactions.push({

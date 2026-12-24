@@ -60,7 +60,7 @@ const PlantDeclarationDashboard = ({ plantId }) => {
 
     const tabs = [
         { id: 'plant-setup', title: 'Plant Set Up', subtitle: 'General information' },
-        { id: 'raw-material', title: 'Raw Material Source', subtitle: 'Supplier details', underDevelopment: true },
+        { id: 'raw-material', title: 'Raw Material Source', subtitle: 'Supplier details' },
         { id: 'product-recipe', title: 'Product Recipe', subtitle: 'Chemical composition', underDevelopment: true },
         { id: 'approved-ash', title: 'Approved Ash & S.G.', subtitle: 'Baseline parameters', underDevelopment: true },
         { id: 'approved-qap', title: 'Approved QAP Values', subtitle: 'Mixing & moulding limits' }

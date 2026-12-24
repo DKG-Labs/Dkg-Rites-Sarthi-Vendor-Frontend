@@ -8,24 +8,26 @@ const InventoryUsedForm = ({
     onDelete, 
     initialData, 
     productionDeclarations = [], 
-    mixDesigns = [] 
+    mixDesigns = [],
+    declaredSubTypes = []
 }) => {
     const [isSubmitting, setIsSubmitting] = useState(false);
     
     // Sub-types based on material (synced with InventoryForm procured options + legacy values)
     const getSubTypes = (id) => {
         switch (id) {
-            case 'hts-wire': return ['3ply 3mm', '9.5mm', '4mm', '5mm'];
+            case 'hts-wire': return ['3-ply 3 mm', '7-ply 9.5 mm'];
             case 'cement': return ['OPC 53', 'PPC', 'PSC'];
             case 'aggregates': return ['CA1', 'CA2', 'FA', 'Fine Aggregate'];
-            case 'sgci-insert': return ['T-6901', 'T-3815', 'T-3705', 'RT-381', 'RT-2501'];
+            case 'sgci-insert': return ['T-6901', 'T-381'];
             case 'dowel': return ['Type A', 'Type B'];
             case 'admixture': return ['Type 1', 'Type 2'];
             default: return ['Default'];
         }
     };
 
-    const baseSubTypes = getSubTypes(material.id);
+    // Declared (procured) sub-types first, then the standard list, without duplicates
+    const baseSubTypes = [...new Set([...declaredSubTypes, ...getSubTypes(material.id)])];
     const subTypes = initialData?.subType && !baseSubTypes.includes(initialData.subType)
         ? [initialData.subType, ...baseSubTypes]
         : baseSubTypes;
@@ -77,7 +79,7 @@ const InventoryUsedForm = ({
             const volumePerSleeper = 0.104; // Standard volume per concrete sleeper in m3
             let estimated = 0;
 
-            if (formData.usedFor === 'Wastage') {
+            if (formData.usedFor === 'Wastage' || formData.usedFor === 'Closing Consumed Qty.') {
                 estimated = 0; // Estimation is for manufacturing
             } else {
                 if (material.id === 'cement') {
@@ -216,6 +218,7 @@ const InventoryUsedForm = ({
                                 <select value={formData.usedFor} onChange={(e) => handleChange(e, 'usedFor')} style={inputStyle}>
                                     <option value="Manufacturing of Sleepers">Manufacturing of Sleepers</option>
                                     <option value="Wastage">Wastage</option>
+                                    <option value="Closing Consumed Qty.">Closing Consumed Qty.</option>
                                 </select>
                             </div>
                         </div>

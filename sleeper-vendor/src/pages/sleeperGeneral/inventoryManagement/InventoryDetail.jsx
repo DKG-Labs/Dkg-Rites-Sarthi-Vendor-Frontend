@@ -923,6 +923,7 @@ const InventoryDetail = ({ material, onBack }) => {
                     initialData={editingUsedEntry}
                     productionDeclarations={productionDeclarations}
                     mixDesigns={mixDesigns}
+                    declaredSubTypes={[...new Set((entries || []).map(e => String(e.gradeSpec || e.gradeType || e.details?.type || e.details?.grade || '').trim()).filter(Boolean))]}
                 />
             )}
 
