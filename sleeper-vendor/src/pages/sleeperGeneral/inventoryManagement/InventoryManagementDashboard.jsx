@@ -193,6 +193,7 @@ const InventoryManagementDashboard = () => {
                     border: '1px solid #e2e8f0'
                 }}>
                     <InventoryDetail
+                        key={selectedMaterial.id}
                         material={selectedMaterial}
                         onBack={() => setSelectedMaterial(null)}
                     />

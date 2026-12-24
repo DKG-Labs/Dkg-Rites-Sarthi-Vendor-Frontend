@@ -3,14 +3,10 @@ import InventoryTable from './InventoryTable';
 import { validateDuplicateDocs } from './inventoryUtils';
 import { FormDate, FormSelect, FormInput, FormFile } from './VirginMaterial';
 
-const INGREDIENT_TYPES = ['Activator', 'Accelerator', 'Antioxidant', 'Plasticizer'];
-
-const SUB_TYPES = {
-    Activator: ['Zinc Oxide', 'Stearic Acid'],
-    Accelerator: ['CBS', 'TMTD', 'MBTS'],
-    Antioxidant: ['HS/TDQ', 'Vul.4020', 'Pil-13'],
-    Plasticizer: ['Stearic Acid', 'Paraffin Wax'],
-};
+const INGREDIENT_TYPES = [
+    'Activator', 'Primary Accelerator', 'Secondary Accelerator', 'Tertiary Accelerator',
+    'Anti-oxidant / Anti-Ozonant', 'Fillers', 'Plasticizers', 'Curing Agent',
+];
 
 const EMPTY = {
     dateOfReceipt: '', ingredientType: '', ingredientSubType: '', sourceOfSupply: '',
@@ -24,26 +20,26 @@ const ChemicalIngredients = ({ entries, setEntries, approvedSuppliers, sourceObj
     const [form, setForm] = useState(EMPTY);
     const [errors, setErrors] = useState({});
     const [editId, setEditId] = useState(null);
+    const [typeOpen, setTypeOpen] = useState(false);
 
     const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
 
     const availableSuppliers = React.useMemo(() => {
         if (sourceObjects && sourceObjects.length > 0) {
-            const filtered = sourceObjects.filter(src => 
-                src.materialName?.trim().toLowerCase() === form.ingredientType?.trim().toLowerCase() && 
-                src.materialType?.trim().toLowerCase() === form.ingredientSubType?.trim().toLowerCase()
+            const nonChemical = ['virgin material', 'carbon black', 'silica', 'nylon cord'];
+            const filtered = sourceObjects.filter(src => ['VERIFIED', 'APPROVED', 'COMPLETED'].includes(String(src.status || '').toUpperCase()) && 
+                src.materialName && !nonChemical.includes(src.materialName.trim().toLowerCase())
             );
             const names = [...new Set(filtered.map(src => src.supplierName).filter(Boolean))];
             return names;
         }
         return [];
-    }, [sourceObjects, form.ingredientType, form.ingredientSubType]);
+    }, [sourceObjects]);
 
     const validate = () => {
         const errs = {};
         if (!form.dateOfReceipt) errs.dateOfReceipt = 'Required';
         if (!form.ingredientType) errs.ingredientType = 'Required';
-        if (!form.ingredientSubType) errs.ingredientSubType = 'Required';
         if (!form.sourceOfSupply) errs.sourceOfSupply = 'Required';
         if (!form.invoiceNumber.trim()) errs.invoiceNumber = 'Required';
         if (!form.ewayBillNumber.trim()) errs.ewayBillNumber = 'Required';
@@ -63,7 +59,7 @@ const ChemicalIngredients = ({ entries, setEntries, approvedSuppliers, sourceObj
         e.preventDefault();
         const errs = validate();
         if (Object.keys(errs).length) { setErrors(errs); return; }
-        const displayType = `${form.ingredientType} – ${form.ingredientSubType}`;
+        const displayType = form.ingredientType;
         if (editId !== null) {
             setEntries(entries.map(en => en.id === editId ? { ...en, ...form, displayType, id: editId, status: 'Pending for Verification' } : en));
             setEditId(null);
@@ -97,7 +93,6 @@ const ChemicalIngredients = ({ entries, setEntries, approvedSuppliers, sourceObj
                     columns={[
                         { key: 'dateOfReceipt', label: 'Date of Receipt' },
                         { key: 'ingredientType', label: 'Type' },
-                        { key: 'ingredientSubType', label: 'Sub-Type' },
                         { key: 'sourceOfSupply', label: 'Source' },
                         { key: 'invoiceNumber', label: 'Invoice No.' },
                         { key: 'quantity', label: 'Qty (Kg)', numeric: true },
@@ -118,34 +113,33 @@ const ChemicalIngredients = ({ entries, setEntries, approvedSuppliers, sourceObj
 
                             {/* Ingredient Type */}
                             <div className="form-group">
-                                <label className="form-label">Ingredient Type <span style={{ color: '#dc2626' }}>*</span></label>
-                                <select
-                                    className={`form-select${errors.ingredientType ? ' input-error' : ''}`}
-                                    value={form.ingredientType}
-                                    onChange={e => { set('ingredientType', e.target.value); set('ingredientSubType', ''); setErrors({}); }}
-                                >
-                                    <option value="">Select Ingredient Type</option>
-                                    {INGREDIENT_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                </select>
+                                <label className="form-label">Chemical Type <span style={{ color: '#dc2626' }}>*</span></label>
+                                {/* Custom dropdown: always opens below the field */}
+                                <div style={{ position: 'relative' }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setTypeOpen(false); }}>
+                                    <button
+                                        type="button"
+                                        className={`form-select${errors.ingredientType ? ' input-error' : ''}`}
+                                        onClick={() => setTypeOpen(o => !o)}
+                                        style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
+                                    >
+                                        {form.ingredientType || 'Select Chemical Type'}
+                                    </button>
+                                    {typeOpen && (
+                                        <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, zIndex: 50, marginTop: '2px', background: 'white', border: '1px solid #cbd5e1', borderRadius: '6px', boxShadow: '0 6px 16px rgba(15,23,42,0.12)', maxHeight: '260px', overflowY: 'auto' }}>
+                                            {INGREDIENT_TYPES.map(t => (
+                                                <button
+                                                    key={t}
+                                                    type="button"
+                                                    onClick={() => { set('ingredientType', t); setErrors({}); setTypeOpen(false); }}
+                                                    style={{ display: 'block', width: '100%', textAlign: 'left', padding: '8px 12px', border: 'none', cursor: 'pointer', fontSize: '13px', background: form.ingredientType === t ? '#eff6ff' : 'white', color: '#0f172a' }}
+                                                >
+                                                    {t}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
                                 {errors.ingredientType && <span className="error-msg">{errors.ingredientType}</span>}
-                            </div>
-
-                            {/* Ingredient Sub-Type (dependent) */}
-                            <div className="form-group">
-                                <label className="form-label">Ingredient Sub-Type <span style={{ color: '#dc2626' }}>*</span></label>
-                                <select
-                                    className={`form-select${errors.ingredientSubType ? ' input-error' : ''}`}
-                                    value={form.ingredientSubType}
-                                    onChange={e => set('ingredientSubType', e.target.value)}
-                                    disabled={!form.ingredientType}
-                                    style={{ background: !form.ingredientType ? '#f1f5f9' : 'white' }}
-                                >
-                                    <option value="">Select Sub-Type</option>
-                                    {form.ingredientType && SUB_TYPES[form.ingredientType].map(st => (
-                                        <option key={st} value={st}>{st}</option>
-                                    ))}
-                                </select>
-                                {errors.ingredientSubType && <span className="error-msg">{errors.ingredientSubType}</span>}
                             </div>
 
                             <FormSelect label="Source of Supply" value={form.sourceOfSupply} options={availableSuppliers} onChange={v => set('sourceOfSupply', v)} error={errors.sourceOfSupply} placeholder="Select approved supplier" />

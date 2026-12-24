@@ -27,7 +27,7 @@ const NylonCord = ({ entries, setEntries, approvedSuppliers, sourceObjects, allI
 
     const availableSuppliers = React.useMemo(() => {
         if (sourceObjects && sourceObjects.length > 0) {
-            const filtered = sourceObjects.filter(src => 
+            const filtered = sourceObjects.filter(src => ['VERIFIED', 'APPROVED', 'COMPLETED'].includes(String(src.status || '').toUpperCase()) && 
                 src.materialName?.trim().toLowerCase() === 'nylon cord' && 
                 src.materialType?.trim().toLowerCase() === form.style?.trim().toLowerCase()
             );

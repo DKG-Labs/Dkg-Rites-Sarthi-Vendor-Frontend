@@ -20,7 +20,7 @@ const Silica = ({ entries, setEntries, approvedSuppliers, sourceObjects, allInvo
 
     const availableSuppliers = React.useMemo(() => {
         if (sourceObjects && sourceObjects.length > 0) {
-            const filtered = sourceObjects.filter(src => src.materialName?.trim().toLowerCase() === 'silica');
+            const filtered = sourceObjects.filter(src => ['VERIFIED', 'APPROVED', 'COMPLETED'].includes(String(src.status || '').toUpperCase()) && src.materialName?.trim().toLowerCase() === 'silica');
             const names = [...new Set(filtered.map(src => src.supplierName).filter(Boolean))];
             return names;
         }

@@ -74,8 +74,8 @@ const RawMaterialSourceSection = () => {
             rawMaterialType: formData.rawMaterialType,
             supplierName: formData.source,
             approvalReference: formData.approvalReference,
-            validFrom: formData.validityFrom ? formData.validityFrom.split('-').reverse().join('/') : '', // YYYY-MM-DD to DD/MM/YYYY
-            validTo: formData.validityTo ? formData.validityTo.split('-').reverse().join('/') : '', // YYYY-MM-DD to DD/MM/YYYY
+            validFrom: null, // validity not applicable: source valid while purchased from same approved source
+            validTo: null,
             vendorId: userId,
             vendorCode: vendorCode,
             createdBy: userId,
@@ -255,47 +255,6 @@ const RawMaterialSourceSection = () => {
                                 }}
                             />
                         </div>
-                        {formData.rawMaterialType !== 'Water Source' && (
-                            <div>
-                                <label style={{ display: 'block', fontSize: '13px', fontWeight: '600', color: '#8c9fb1', marginBottom: '12px' }}>Validity Period</label>
-                                <div style={{ display: 'flex', gap: '8px' }}>
-                                    <input
-                                        name="validityFrom"
-                                        type="date"
-                                        value={formData.validityFrom}
-                                        onChange={handleInputChange}
-                                        required
-                                        style={{
-                                            width: '100%',
-                                            padding: '14px 12px',
-                                            borderRadius: '12px',
-                                            border: '1px solid #ebf0f5',
-                                            backgroundColor: '#fdfdfd',
-                                            fontSize: '14px',
-                                            color: '#3e4c59',
-                                            outline: 'none'
-                                        }}
-                                    />
-                                    <input
-                                        name="validityTo"
-                                        type="date"
-                                        value={formData.validityTo}
-                                        onChange={handleInputChange}
-                                        required
-                                        style={{
-                                            width: '100%',
-                                            padding: '14px 12px',
-                                            borderRadius: '12px',
-                                            border: '1px solid #ebf0f5',
-                                            backgroundColor: '#fdfdfd',
-                                            fontSize: '14px',
-                                            color: '#3e4c59',
-                                            outline: 'none'
-                                        }}
-                                    />
-                                </div>
-                            </div>
-                        )}
                     </div>
 
                     <div style={{ display: 'flex', gap: '12px' }}>
@@ -343,7 +302,6 @@ const RawMaterialSourceSection = () => {
                             <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Raw Material</th>
                             <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Source/Supplier</th>
                             <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Approval Ref.</th>
-                            <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Validity</th>
                             <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b' }}>Status</th>
                             <th style={{ padding: '10px 16px', fontSize: '13px', fontWeight: '600', color: '#64748b', textAlign: 'center' }}>Actions</th>
                         </tr>
@@ -351,7 +309,7 @@ const RawMaterialSourceSection = () => {
                     <tbody>
                         {entries.length === 0 ? (
                             <tr>
-                                <td colSpan="6" style={{ padding: '24px', textAlign: 'center', color: '#94a3b8', fontSize: '14px' }}>No entries found. Add a source above.</td>
+                                <td colSpan="5" style={{ padding: '24px', textAlign: 'center', color: '#94a3b8', fontSize: '14px' }}>No entries found. Add a source above.</td>
                             </tr>
                         ) : (
                             entries.map((entry) => (
@@ -359,11 +317,6 @@ const RawMaterialSourceSection = () => {
                                     <td style={{ padding: '10px 16px', fontSize: '14px', fontWeight: '500', color: '#0f172a' }}>{entry.rawMaterialType}</td>
                                     <td style={{ padding: '10px 16px', fontSize: '14px', color: '#475569' }}>{entry.source}</td>
                                     <td style={{ padding: '10px 16px', fontSize: '14px', color: '#475569' }}>{entry.approvalReference}</td>
-                                    <td style={{ padding: '10px 16px', fontSize: '13px', color: '#475569' }}>
-                                        {entry.rawMaterialType === 'Water Source'
-                                            ? <span style={{ color: '#94a3b8' }}>—</span>
-                                            : <>{entry.validityFrom} <span style={{ color: '#94a3b8' }}>to</span> {entry.validityTo}</>}
-                                    </td>
                                     <td style={{ padding: '10px 16px' }}>
                                         <span style={{
                                             display: 'inline-flex',

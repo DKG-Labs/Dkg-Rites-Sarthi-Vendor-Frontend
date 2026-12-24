@@ -9,11 +9,12 @@ import FinanceDashboard from './FinanceDashboard';
 import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
 import MasterUpdatingDashboard from './MasterUpdatingDashboard';
 import SleeperCalibrationRegistration from './calibration/SleeperCalibrationRegistration';
+import { getValidityStatus } from './calibration/calibrationValidity';
 import VendorIncomingRequests from '../vendor/VendorIncomingRequests';
 import VendorFeedback from '../../components/Feedback/VendorFeedback';
 import VendorRejectionDisposal from '../../components/rejection-disposal/VendorRejectionDisposal';
 import ScadaMonitor from '../../features/scada-monitor/ScadaMonitor';
-import { apiService } from '../../services/api';
+import { apiService, BASE_URL, getAuthHeaders } from '../../services/api';
 
 import { useLocation } from 'react-router-dom';
 
@@ -74,7 +75,28 @@ const VendorDashboard = () => {
         return '';
     };
 
+    // Calibration / Document / Gauge validity status for the dashboard tile
+    const [calibValidity, setCalibValidity] = useState(null);
+    const fetchCalibValidity = async () => {
+        try {
+            const plantId = getEffectivePlantId();
+            if (!plantId) return;
+            const res = await fetch(`${BASE_URL}/vendor/calibration/by-vendor?vendorCode=${encodeURIComponent(plantId)}`, { headers: getAuthHeaders() });
+            if (!res.ok) return;
+            const headers = (await res.json())?.responseData || [];
+            const c = { Valid: 0, 'Due Soon': 0, Expired: 0 };
+            headers.forEach(h => (h.details || []).forEach(d => {
+                const st = getValidityStatus(d.calibrationDueDate);
+                if (st) c[st] += 1;
+            }));
+            setCalibValidity(c);
+        } catch {
+            // leave tile without status
+        }
+    };
+
     const fetchInitialCounts = async () => {
+        fetchCalibValidity();
         try {
             const userId = sessionStorage.getItem('userId') || 118;
             const plantId = getEffectivePlantId();
@@ -292,6 +314,20 @@ const VendorDashboard = () => {
                                 }}>
                                     {mod.subtitle}
                                 </span>
+                                {mod.id === 'calibration-approval' && calibValidity && (() => {
+                                    const v = calibValidity;
+                                    const b = v.Expired > 0 ? { t: `${v.Expired} Expired`, bg: '#fee2e2', fg: '#991b1b', bd: '#fecaca' }
+                                        : v['Due Soon'] > 0 ? { t: `${v['Due Soon']} Due soon`, bg: '#ffedd5', fg: '#9a3412', bd: '#fed7aa' }
+                                        : v.Valid > 0 ? { t: 'All valid', bg: '#dcfce7', fg: '#166534', bd: '#bbf7d0' }
+                                        : { t: 'Not registered', bg: '#f1f5f9', fg: '#475569', bd: '#e2e8f0' };
+                                    return (
+                                        <span title={`Valid: ${v.Valid} · Due in 30 days: ${v['Due Soon']} · Expired: ${v.Expired}`} style={{
+                                            alignSelf: 'flex-start', background: b.bg, color: b.fg, border: `1px solid ${b.bd}`,
+                                            borderRadius: '4px', fontSize: '8.5px', fontWeight: '800', padding: '2px 6px', marginTop: '4px',
+                                            textTransform: 'uppercase', letterSpacing: '0.03em', lineHeight: '1'
+                                        }}>{b.t}</span>
+                                    );
+                                })()}
                                 {mod.underDevelopment && (
                                     <span style={{
                                         alignSelf: 'flex-start',

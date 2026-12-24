@@ -355,19 +355,29 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
 
                             <div className="form-group">
                                 <label className="form-label">Type of Raw Material</label>
+                                {formData.materialName === 'Silica' ? (
+                                <input
+                                    type="text"
+                                    className="form-input"
+                                    value={formData.materialType}
+                                    onChange={(e) => setFormData({ ...formData, materialType: e.target.value })}
+                                    placeholder="Enter type of raw material"
+                                />
+                                ) : (
                                 <select
                                     className="form-select"
                                     value={formData.materialType}
                                     onChange={(e) => setFormData({ ...formData, materialType: e.target.value })}
                                     required
-                                    disabled={!formData.materialName || formData.materialName === 'Silica'}
-                                    style={{ background: (!formData.materialName || formData.materialName === 'Silica') ? '#f1f5f9' : 'white' }}
+                                    disabled={!formData.materialName}
+                                    style={{ background: !formData.materialName ? '#f1f5f9' : 'white' }}
                                 >
                                     <option value="">Select Type</option>
                                     {formData.materialName && dependentOptions[formData.materialName].map(t => (
                                         <option key={t} value={t}>{t}</option>
                                     ))}
                                 </select>
+                                )}
                                 {formData.materialName === 'Silica' && (
                                     <div style={{ color: '#0ea5e9', fontSize: '11px', fontWeight: '600', marginTop: '4px' }}>
                                         Verification not applicable (as per RB)

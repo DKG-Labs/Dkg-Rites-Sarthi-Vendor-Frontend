@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { BASE_URL, getAuthHeaders } from '../../../services/api';
+import { PDFDocument } from 'pdf-lib';
+import { getValidityStatus } from './calibrationValidity';
 import './SleeperCalibrationRegistration.css';
 
 /**
@@ -75,6 +77,15 @@ const ITEM_LIST = [
     ['Gauge', 'RDSO Approval of Master Gauges'],
 ];
 
+const VALIDITY_COLORS = {
+    Valid: { bg: '#dcfce7', fg: '#166534' },
+    'Due Soon': { bg: '#ffedd5', fg: '#9a3412' },
+    Expired: { bg: '#fee2e2', fg: '#991b1b' },
+};
+
+/** Documents and the Gauge approval share the 4-field approval form/table. */
+const isApprovalCat = (cat) => cat === 'Document' || cat === 'Gauge';
+
 const REQUIRED_ITEMS = ITEM_LIST.map(([category, name], i) => ({
     id: `sleeperCalib${i + 1}`,
     srNo: i + 1,
@@ -83,7 +94,24 @@ const REQUIRED_ITEMS = ITEM_LIST.map(([category, name], i) => ({
     defaultUsedFor: FINAL,
 }));
 
+const MAX_ITEM_PDF = 2 * 1024 * 1024; // 2 MB per item PDF
+
+/** Merge the individual item PDFs (in table order) into one PDF data URL. */
+const mergeItemPdfs = async (orderedFiles) => {
+    const merged = await PDFDocument.create();
+    for (const dataUrl of orderedFiles) {
+        const bytes = await (await fetch(dataUrl)).arrayBuffer();
+        const src = await PDFDocument.load(bytes, { ignoreEncryption: true });
+        const pages = await merged.copyPages(src, src.getPageIndices());
+        pages.forEach(p => merged.addPage(p));
+    }
+    const dataUri = await merged.saveAsBase64({ dataUri: true });
+    return { dataUri, size: Math.round((dataUri.length - 28) * 0.75) };
+};
+
 const EMPTY_FORM = {
+    itemCertificateFile: '',
+    itemCertificateName: '',
     makeModel: '',
     serialNumber: '',
     capacity: '',
@@ -116,6 +144,9 @@ const SleeperCalibrationRegistration = () => {
     const plantId = getPlantId();
 
     const [itemsData, setItemsData] = useState({});
+    const [extraItems, setExtraItems] = useState([]); // additional entries added by the vendor
+    const ALL_ITEMS = [...REQUIRED_ITEMS, ...extraItems].map((it, i) => ({ ...it, srNo: i + 1 }));
+    const [addDialog, setAddDialog] = useState(null); // { category, name, error }
     const [activeItemId, setActiveItemId] = useState(null);
     const [modalErrors, setModalErrors] = useState({});
     const [notification, setNotification] = useState({ message: '', type: 'error' });
@@ -149,14 +180,21 @@ const SleeperCalibrationRegistration = () => {
                 (h.details || []).forEach(d => { byName[d.instrumentName] = { ...d, category: h.category }; });
             });
 
+            const fixedNames = new Set(REQUIRED_ITEMS.map(i => i.name));
+            const extras = Object.values(byName)
+                .filter(d => d.instrumentName && !fixedNames.has(d.instrumentName))
+                .map((d, idx) => ({ id: `sleeperExtra${idx + 1}`, category: d.category || 'Instrument', name: d.instrumentName, defaultUsedFor: FINAL, extra: true }));
+            setExtraItems(extras);
             const restored = {};
-            REQUIRED_ITEMS.forEach(item => {
+            [...REQUIRED_ITEMS, ...extras].forEach(item => {
                 const d = byName[item.name];
                 if (!d) return;
                 restored[item.id] = {
                     id: item.id,
                     category: item.category,
                     instrumentName: item.name,
+                    itemCertificateFile: d.itemCertificateFile || '',
+                    itemCertificateName: d.itemCertificateFile ? 'Saved PDF' : '',
                     makeModel: d.makeModel || '',
                     serialNumber: d.serialNumber || '',
                     capacity: d.capacity || '',
@@ -264,33 +302,90 @@ const SleeperCalibrationRegistration = () => {
 
     const handleSaveModal = () => {
         const errors = {};
-        const item = REQUIRED_ITEMS.find(i => i.id === activeItemId);
+        const item = ALL_ITEMS.find(i => i.id === activeItemId);
         const yearOk = (d) => { const y = new Date(d).getFullYear(); return !isNaN(y) && y >= 2000 && y <= 2099; };
 
-        if (!formFields.serialNumber.trim()) errors.serialNumber = item.category === 'Document' ? 'Document number is required.' : 'Serial number is required.';
-        if (item.category !== 'Document' && !formFields.makeModel.trim()) errors.makeModel = 'Make Model is required.';
-        if (!formFields.calibrationCertificateNo.trim()) errors.calibrationCertificateNo = 'Certificate number is required.';
+        if (!formFields.serialNumber.trim()) errors.serialNumber = isApprovalCat(item.category) ? 'Document number is required.' : 'Serial number is required.';
+        if (!isApprovalCat(item.category) && !formFields.makeModel.trim()) errors.makeModel = 'Make Model is required.';
+        if (!isApprovalCat(item.category)) {
+            if (!String(formFields.capacity || '').trim()) errors.capacity = 'Capacity / Range is required.';
+            if (!String(formFields.masterEquipNablDetails || '').trim()) errors.masterEquipNablDetails = 'NABL accreditation details are required.';
+            if (!String(formFields.masterEquipNoCertValidity || '').trim()) errors.masterEquipNoCertValidity = 'Master equipment details are required.';
+        }
+        if (!isApprovalCat(item.category) && !formFields.calibrationCertificateNo.trim()) errors.calibrationCertificateNo = 'Certificate number is required.';
         if (!formFields.calibrationDate) errors.calibrationDate = 'Date is required.';
         else if (!yearOk(formFields.calibrationDate)) errors.calibrationDate = 'Year must be between 2000 and 2099.';
         if (!formFields.calibrationDueDate) errors.calibrationDueDate = 'Due date is required.';
         else if (!yearOk(formFields.calibrationDueDate)) errors.calibrationDueDate = 'Year must be between 2000 and 2099.';
         if (!errors.calibrationDate && !errors.calibrationDueDate &&
             new Date(formFields.calibrationDate) > new Date(formFields.calibrationDueDate)) {
-            errors.calibrationDueDate = 'Due date must be after calibration date.';
+            errors.calibrationDueDate = isApprovalCat(item.category) ? 'Validity till date must be after issue date.' : 'Due date must be after calibration date.';
         }
-        if (!formFields.certifyingLabName.trim()) errors.certifyingLabName = item.category === 'Document' ? 'Approving authority is required.' : 'Certifying lab name is required.';
+        if (!formFields.certifyingLabName.trim()) errors.certifyingLabName = isApprovalCat(item.category) ? 'Approving authority is required.' : 'Certifying lab name is required.';
+
+        if (!formFields.itemCertificateFile) errors.itemCertificateFile = 'Supporting PDF is required.';
 
         if (Object.keys(errors).length) { setModalErrors(errors); return; }
 
-        setItemsData(prev => ({
-            ...prev,
-            [activeItemId]: { ...formFields, usedFor: FINAL, id: activeItemId, category: item.category, instrumentName: item.name, calibrationStatus: 'Valid' },
-        }));
+        const nextItems = {
+            ...itemsData,
+            [activeItemId]: {
+                ...formFields,
+                // Documents keep only Document No., Issue Date, Validity Till Date, Approving Authority
+                ...(isApprovalCat(item.category) ? {
+                    makeModel: '', capacity: '', masterEquipNablDetails: '', masterEquipNoCertValidity: '',
+                    calibrationCertificateNo: formFields.serialNumber,
+                } : {}),
+                usedFor: FINAL, id: activeItemId, category: item.category, instrumentName: item.name, calibrationStatus: 'Valid' },
+        };
+        setItemsData(nextItems);
         setActiveItemId(null);
+        rebuildConsolidated(nextItems);
         showNotification(`Details for ${item.name} saved. Click "Save Registration" to submit.`, 'success');
     };
 
-    const completedCount = Object.keys(itemsData).length;
+    // Order: Document & Gauge table first, then Instrument table (same as on screen)
+    const ORDERED_ITEMS = [...ALL_ITEMS.filter(i => isApprovalCat(i.category)), ...ALL_ITEMS.filter(i => !isApprovalCat(i.category))];
+
+    const [merging, setMerging] = useState(false);
+    const [showConfirm, setShowConfirm] = useState(false);
+    const rebuildConsolidated = async (items) => {
+        const files = ORDERED_ITEMS.map(i => items[i.id]?.itemCertificateFile).filter(Boolean);
+        if (!files.length) return;
+        setMerging(true);
+        try {
+            const { dataUri, size } = await mergeItemPdfs(files);
+            setFileBase64(dataUri);
+            setFileName(`Consolidated certificate (${files.length} PDF${files.length > 1 ? 's' : ''}).pdf`);
+            setFileSize(size);
+            setShowPreview(true);
+        } catch (err) {
+            showNotification('Could not merge PDFs: ' + (err.message || 'invalid PDF'), 'error');
+        } finally {
+            setMerging(false);
+        }
+    };
+
+    const handleItemPdf = (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = '';
+        if (!file) return;
+        if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+            setModalErrors(prev => ({ ...prev, itemCertificateFile: 'Only PDF files are allowed.' })); return;
+        }
+        if (file.size > MAX_ITEM_PDF) {
+            setModalErrors(prev => ({ ...prev, itemCertificateFile: 'PDF must be 2 MB or smaller.' })); return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+            setFormFields(prev => ({ ...prev, itemCertificateFile: reader.result, itemCertificateName: file.name }));
+            setModalErrors(prev => ({ ...prev, itemCertificateFile: undefined }));
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const completedCount = REQUIRED_ITEMS.filter(i => itemsData[i.id]).length;
+    const missingPdfItems = ALL_ITEMS.filter(i => itemsData[i.id] && !itemsData[i.id].itemCertificateFile);
     const isSubmitDisabled = completedCount < REQUIRED_ITEMS.length || !fileBase64;
 
     const handleFinalSubmit = async () => {
@@ -307,7 +402,10 @@ const SleeperCalibrationRegistration = () => {
                     vendorCode: plantId,
                     fileData: fileBase64,
                     fileName,
-                    items: REQUIRED_ITEMS.map(i => itemsData[i.id]),
+                    items: ALL_ITEMS.filter(i => itemsData[i.id]).map(i => {
+                        const { itemCertificateName: _unusedName, ...rest } = itemsData[i.id];
+                        return rest;
+                    }),
                 }),
             });
             if (!res.ok) throw new Error(`Registration failed (HTTP ${res.status})`);
@@ -324,8 +422,42 @@ const SleeperCalibrationRegistration = () => {
         return <div style={{ padding: '3rem', textAlign: 'center', color: '#dc2626' }}>⚠️ Plant not selected. Please select a plant to set up calibration.</div>;
     }
 
-    const activeItem = REQUIRED_ITEMS.find(i => i.id === activeItemId);
-    const isDocument = activeItem?.category === 'Document';
+    const activeItem = ALL_ITEMS.find(i => i.id === activeItemId);
+
+    const openAddDialog = (category) => setAddDialog({ category, name: '', error: '' });
+    const confirmAddEntry = () => {
+        const name = addDialog.name.trim();
+        if (!name) { setAddDialog(d => ({ ...d, error: 'Name is required.' })); return; }
+        if (ALL_ITEMS.some(i => i.name.trim().toLowerCase() === name.toLowerCase())) {
+            setAddDialog(d => ({ ...d, error: 'An entry with this name already exists.' })); return;
+        }
+        const item = { id: `sleeperExtra_${name.toLowerCase()}`, category: addDialog.category, name, defaultUsedFor: FINAL, extra: true };
+        setExtraItems(prev => [...prev, item]);
+        setAddDialog(null);
+        handleRowClick(item); // open the same mandatory form
+    };
+    const removeExtraItem = (item, e) => {
+        e.stopPropagation();
+        if (!window.confirm(`Remove additional entry "${item.name}"?`)) return;
+        setExtraItems(prev => prev.filter(i => i.id !== item.id));
+        const next = { ...itemsData };
+        delete next[item.id];
+        setItemsData(next);
+        rebuildConsolidated(next);
+    };
+    const nameCell = (item, data) => (
+        <td className="item-name font-semibold">
+            {item.name}
+            {item.extra && (
+                <>
+                    <span style={{ marginLeft: '6px', background: '#e0e7ff', color: '#3730a3', borderRadius: '8px', padding: '1px 7px', fontSize: '10px', fontWeight: 700 }}>Additional</span>
+                    <button type="button" title="Remove additional entry" onClick={(e) => removeExtraItem(item, e)} style={{ marginLeft: '6px', border: 'none', background: 'transparent', cursor: 'pointer' }}>🗑</button>
+                </>
+            )}
+        </td>
+    );
+    const addBtnStyle = { border: '1px dashed #47848d', background: '#f0fdfa', color: '#0f766e', borderRadius: '8px', padding: '6px 12px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' };
+    const isDocument = isApprovalCat(activeItem?.category);
 
     return (
         <div className="slp-calib initial-calib-container">
@@ -399,6 +531,26 @@ const SleeperCalibrationRegistration = () => {
                 )
             )}
 
+            {/* Validity summary per group */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', margin: '0 0 20px' }}>
+                {[['Document', 'Documents'], ['Instrument', 'Instruments'], ['Gauge', 'Gauge Approval']].map(([cat, label]) => {
+                    const items = ALL_ITEMS.filter(i => i.category === cat);
+                    const c = { Valid: 0, 'Due Soon': 0, Expired: 0, '': 0 };
+                    items.forEach(i => { c[getValidityStatus(itemsData[i.id]?.calibrationDueDate)] += 1; });
+                    return (
+                        <div key={cat} style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '12px 14px', background: '#fff' }}>
+                            <div style={{ fontSize: '13px', fontWeight: 700, color: '#0f172a', marginBottom: '8px' }}>{label} <span style={{ color: '#94a3b8', fontWeight: 500 }}>({items.length})</span></div>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', fontSize: '12px', fontWeight: 600 }}>
+                                <span style={{ color: '#166534' }}>🟢 Valid: {c.Valid}</span>
+                                <span style={{ color: '#9a3412' }}>🟠 Due in 30 days: {c['Due Soon']}</span>
+                                <span style={{ color: '#991b1b' }}>🔴 Expired: {c.Expired}</span>
+                                <span style={{ color: '#64748b' }}>⚪ Not registered: {c['']}</span>
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+
             <div className="initial-calib-progress-section">
                 <div className="initial-calib-progress-bar-container">
                     <div className="initial-calib-progress-bar" style={{ width: `${(completedCount / REQUIRED_ITEMS.length) * 100}%` }} />
@@ -408,32 +560,26 @@ const SleeperCalibrationRegistration = () => {
                 </div>
             </div>
 
-            <div className="initial-calib-table-wrapper">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 10px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0 }}>Document &amp; Gauge Approval</h3>
+                <button type="button" style={addBtnStyle} onClick={() => openAddDialog('Document')}>+ Add Additional Entry</button>
+            </div>
+            <div className="initial-calib-table-wrapper" style={{ marginBottom: '24px' }}>
                 <table className="initial-calib-table">
                     <thead>
                         <tr>
-                            <th rowSpan={2} style={{ width: '50px', verticalAlign: 'middle' }}>SR No</th>
-                            <th rowSpan={2} style={{ width: '100px', verticalAlign: 'middle' }}>Category</th>
-                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Name of Document / Instrument / Gauge / Equipment</th>
-                            <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>Used for</th>
-                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Make Model</th>
-                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Capacity / Range</th>
-                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Serial No / Id no</th>
-                            <th colSpan={4} style={{ textAlign: 'center' }}>Laboratory details</th>
-                            <th colSpan={2} style={{ textAlign: 'center' }}>Master Equipment Details</th>
-                        </tr>
-                        <tr>
-                            <th style={{ width: '70px', textAlign: 'center' }}>final Insp</th>
-                            <th>Calibrated By Laboratory</th>
-                            <th>Calibration Certificate No</th>
-                            <th>Calibration Date</th>
-                            <th>Calibration Due Date</th>
-                            <th>Description, Lab ID No. , Calibration Certificate No, Validity UP to</th>
-                            <th>NABL Accreditation Details</th>
+                            <th style={{ width: '50px' }}>SR No</th>
+                            <th style={{ width: '100px' }}>Category</th>
+                            <th>Name of Document / Gauge Approval</th>
+                            <th>Document No.</th>
+                            <th>Approval Issue Date</th>
+                            <th>Approval Validity Till Date</th>
+                            <th>Approving Authority</th>
+                            <th>Validity Status</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {REQUIRED_ITEMS.map((item) => {
+                        {ALL_ITEMS.filter(i => isApprovalCat(i.category)).map((item) => {
                             const data = itemsData[item.id] || {};
                             const isCompleted = !!data.serialNumber;
                             return (
@@ -445,7 +591,67 @@ const SleeperCalibrationRegistration = () => {
                                             <span className="category-text">{item.category}</span>
                                         </div>
                                     </td>
-                                    <td className="item-name font-semibold">{item.name}</td>
+                                    {nameCell(item, data)}
+                                    <td>{data.serialNumber || '-'}</td>
+                                    <td>{formatDateToDDMMYYYY(data.calibrationDate)}</td>
+                                    <td>{formatDateToDDMMYYYY(data.calibrationDueDate)}</td>
+                                    <td>{data.certifyingLabName || '-'}</td>
+                                    <td>{(() => {
+                                        const st = getValidityStatus(data.calibrationDueDate);
+                                        if (!st) return '-';
+                                        const col = VALIDITY_COLORS[st];
+                                        return <span style={{ background: col.bg, color: col.fg, padding: '2px 8px', borderRadius: '10px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap' }}>{st}</span>;
+                                    })()}</td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '0 0 10px' }}>
+                <h3 style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', margin: 0 }}>Instrument Data</h3>
+                <button type="button" style={addBtnStyle} onClick={() => openAddDialog('Instrument')}>+ Add Additional Entry</button>
+            </div>
+            <div className="initial-calib-table-wrapper">
+                <table className="initial-calib-table">
+                    <thead>
+                        <tr>
+                            <th rowSpan={2} style={{ width: '50px', verticalAlign: 'middle' }}>SR No</th>
+                            <th rowSpan={2} style={{ width: '100px', verticalAlign: 'middle' }}>Category</th>
+                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Name of Instrument / Equipment</th>
+                            <th style={{ textAlign: 'center', verticalAlign: 'middle' }}>Used for</th>
+                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Make Model</th>
+                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Capacity / Range</th>
+                            <th rowSpan={2} style={{ verticalAlign: 'middle' }}>Serial No / Id no</th>
+                            <th colSpan={5} style={{ textAlign: 'center' }}>Laboratory details</th>
+                            <th colSpan={2} style={{ textAlign: 'center' }}>Master Equipment Details</th>
+                        </tr>
+                        <tr>
+                            <th style={{ width: '70px', textAlign: 'center' }}>final Insp</th>
+                            <th>Calibrated By Laboratory</th>
+                            <th>Calibration Certificate No</th>
+                            <th>Calibration Date</th>
+                            <th>Calibration Due Date</th>
+                            <th>Validity Status</th>
+                            <th>Description, Lab ID No. , Calibration Certificate No, Validity UP to</th>
+                            <th>NABL Accreditation Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {ALL_ITEMS.filter(i => !isApprovalCat(i.category)).map((item) => {
+                            const data = itemsData[item.id] || {};
+                            const isCompleted = !!data.serialNumber;
+                            return (
+                                <tr key={item.id} className={`calib-row ${isCompleted ? 'row-completed' : 'row-pending'}`} onClick={() => handleRowClick(item)}>
+                                    <td className="text-center">{item.srNo}</td>
+                                    <td>
+                                        <div className="category-cell">
+                                            <span className={`category-dot ${isCompleted ? 'dot-completed' : `dot-${item.category.toLowerCase()}`}`} />
+                                            <span className="category-text">{item.category}</span>
+                                        </div>
+                                    </td>
+                                    {nameCell(item, data)}
                                     <td className="text-center font-semibold text-checkmark">✓</td>
                                     <td>{data.makeModel || '-'}</td>
                                     <td>{data.capacity || '-'}</td>
@@ -454,6 +660,12 @@ const SleeperCalibrationRegistration = () => {
                                     <td>{data.calibrationCertificateNo || '-'}</td>
                                     <td>{formatDateToDDMMYYYY(data.calibrationDate)}</td>
                                     <td>{formatDateToDDMMYYYY(data.calibrationDueDate)}</td>
+                                    <td>{(() => {
+                                        const st = getValidityStatus(data.calibrationDueDate);
+                                        if (!st) return '-';
+                                        const col = VALIDITY_COLORS[st];
+                                        return <span style={{ background: col.bg, color: col.fg, padding: '2px 8px', borderRadius: '10px', fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap' }}>{st}</span>;
+                                    })()}</td>
                                     <td>{data.masterEquipNoCertValidity || '-'}</td>
                                     <td>{data.masterEquipNablDetails || '-'}</td>
                                 </tr>
@@ -464,10 +676,67 @@ const SleeperCalibrationRegistration = () => {
             </div>
 
             <div className="submit-action-container">
-                <button className="btn btn-premium btn-lg" disabled={isSubmitDisabled || submitting} onClick={handleFinalSubmit}>
-                    {submitting ? 'Saving Registration...' : isRegistered ? 'Update Registration' : 'Save Registration'}
+                <button className="btn btn-premium btn-lg" disabled={isSubmitDisabled || submitting || merging} onClick={() => setShowConfirm(true)}>
+                    {merging ? 'Merging PDFs...' : submitting ? 'Saving Registration...' : isRegistered ? 'Update Registration' : 'Save Registration'}
                 </button>
             </div>
+
+            {addDialog && createPortal(
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000 }}>
+                    <div style={{ background: '#fff', borderRadius: '14px', padding: '22px 24px', width: 'min(460px, 92vw)', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+                        <h3 style={{ margin: '0 0 14px', fontSize: '17px', color: '#0f172a' }}>Add Additional Entry</h3>
+                        {addDialog.category !== 'Instrument' && (
+                            <div style={{ marginBottom: '12px' }}>
+                                <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>Category *</label>
+                                <select value={addDialog.category} onChange={e => setAddDialog(d => ({ ...d, category: e.target.value }))} style={{ width: '100%', padding: '9px', borderRadius: '8px', border: '1px solid #cbd5e1' }}>
+                                    <option value="Document">Document</option>
+                                    <option value="Gauge">Gauge Approval</option>
+                                </select>
+                            </div>
+                        )}
+                        <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, marginBottom: '6px' }}>
+                            {addDialog.category === 'Instrument' ? 'Name of Instrument / Equipment *' : 'Name of Document / Gauge Approval *'}
+                        </label>
+                        <input autoFocus value={addDialog.name} onChange={e => setAddDialog(d => ({ ...d, name: e.target.value, error: '' }))} style={{ width: '100%', padding: '9px', borderRadius: '8px', border: `1px solid ${addDialog.error ? '#dc2626' : '#cbd5e1'}`, boxSizing: 'border-box' }} />
+                        {addDialog.error && <div style={{ color: '#dc2626', fontSize: '12px', marginTop: '4px' }}>{addDialog.error}</div>}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '16px' }}>
+                            <button className="btn btn-outline" onClick={() => setAddDialog(null)}>Cancel</button>
+                            <button className="btn btn-primary" onClick={confirmAddEntry}>Add &amp; Fill Details</button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            {showConfirm && createPortal(
+                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000 }}>
+                    <div style={{ background: '#fff', borderRadius: '14px', padding: '22px 24px', width: 'min(480px, 92vw)', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+                        <h3 style={{ margin: '0 0 10px', fontSize: '17px', color: '#0f172a' }}>Upload supporting PDFs</h3>
+                        {missingPdfItems.length > 0 ? (
+                            <>
+                                <p style={{ margin: '0 0 8px', fontSize: '14px', color: '#991b1b' }}>
+                                    Please upload the supporting PDF document for every approval / document entry before final submission.
+                                    {' '}{missingPdfItems.length} item(s) have no PDF:
+                                </p>
+                                <ul style={{ margin: '0 0 14px', paddingLeft: '18px', maxHeight: '140px', overflowY: 'auto', fontSize: '13px', color: '#475569' }}>
+                                    {missingPdfItems.map(i => <li key={i.id}>{i.srNo}. {i.name}</li>)}
+                                </ul>
+                            </>
+                        ) : (
+                            <p style={{ margin: '0 0 14px', fontSize: '14px', color: '#475569' }}>
+                                All supporting PDFs are uploaded and merged into one consolidated PDF ({fileName}). Submit the registration now?
+                            </p>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
+                            <button className="btn btn-outline" onClick={() => setShowConfirm(false)}>Upload now</button>
+                            {missingPdfItems.length === 0 && (
+                                <button className="btn btn-primary" onClick={() => { setShowConfirm(false); handleFinalSubmit(); }}>Confirm &amp; Submit</button>
+                            )}
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
 
             {activeItem && createPortal(
                 <div className="slp-calib">
@@ -482,47 +751,81 @@ const SleeperCalibrationRegistration = () => {
                         </div>
                         <div className="modal-body">
                             <div className="form-grid">
+                                {!isDocument && (<>
                                 <div className="form-group">
-                                    <label className="form-label font-medium">{isDocument ? 'Make Model' : 'Make Model *'}</label>
+                                    <label className="form-label font-medium">Make Model *</label>
                                     <input type="text" name="makeModel" className={`form-control ${modalErrors.makeModel ? 'input-error' : ''}`} placeholder="Enter make/model" value={formFields.makeModel} onChange={handleInputChange} />
                                     {modalErrors.makeModel && <div className="field-error">{modalErrors.makeModel}</div>}
                                 </div>
                                 <div className="form-group">
-                                    <label className="form-label font-medium">Capacity / Range</label>
-                                    <input type="text" name="capacity" className="form-control" placeholder="e.g. 0-150mm, 2000KN" value={formFields.capacity} onChange={handleInputChange} />
+                                    <label className="form-label font-medium">Capacity / Range *</label>
+                                    <input type="text" name="capacity" className={`form-control ${modalErrors.capacity ? 'input-error' : ''}`} placeholder="e.g. 0-150mm, 2000KN" value={formFields.capacity} onChange={handleInputChange} />
+                                    {modalErrors.capacity && <div className="field-error">{modalErrors.capacity}</div>}
                                 </div>
+                                </>)}
                                 <div className="form-group">
-                                    <label className="form-label font-medium">{isDocument ? 'Document Number *' : 'Serial No / Id no *'}</label>
+                                    <label className="form-label font-medium">{isDocument ? 'Document No. *' : 'Serial No / Id no *'}</label>
                                     <input type="text" name="serialNumber" className={`form-control ${modalErrors.serialNumber ? 'input-error' : ''}`} placeholder={isDocument ? 'Enter document number' : 'Enter serial number / ID no'} value={formFields.serialNumber} onChange={handleInputChange} />
                                     {modalErrors.serialNumber && <div className="field-error">{modalErrors.serialNumber}</div>}
                                 </div>
-                                <div className="form-group">
-                                    <label className="form-label font-medium">{isDocument ? 'Approval Certificate No *' : 'Calibration Certificate No *'}</label>
-                                    <input type="text" name="calibrationCertificateNo" className={`form-control ${modalErrors.calibrationCertificateNo ? 'input-error' : ''}`} placeholder="Enter certificate number" value={formFields.calibrationCertificateNo} onChange={handleInputChange} />
-                                    {modalErrors.calibrationCertificateNo && <div className="field-error">{modalErrors.calibrationCertificateNo}</div>}
-                                </div>
-                                <div className="form-group">
-                                    <label className="form-label font-medium">{isDocument ? 'Issue Date *' : 'Calibration Date *'}</label>
-                                    <input type="date" name="calibrationDate" className={`form-control ${modalErrors.calibrationDate ? 'input-error' : ''}`} value={formFields.calibrationDate} onChange={handleInputChange} />
-                                    {modalErrors.calibrationDate && <div className="field-error">{modalErrors.calibrationDate}</div>}
-                                </div>
-                                <div className="form-group">
-                                    <label className="form-label font-medium">{isDocument ? 'Valid Till Date *' : 'Calibration Due Date *'}</label>
-                                    <input type="date" name="calibrationDueDate" className={`form-control ${modalErrors.calibrationDueDate ? 'input-error' : ''}`} value={formFields.calibrationDueDate} onChange={handleInputChange} />
-                                    {modalErrors.calibrationDueDate && <div className="field-error">{modalErrors.calibrationDueDate}</div>}
-                                </div>
+                                {!isDocument && (
                                 <div className="form-group">
                                     <label className="form-label font-medium">{isDocument ? 'Approving Authority *' : 'Calibrated By Laboratory *'}</label>
                                     <input type="text" name="certifyingLabName" className={`form-control ${modalErrors.certifyingLabName ? 'input-error' : ''}`} placeholder={isDocument ? 'Enter approving authority' : 'Enter laboratory details'} value={formFields.certifyingLabName} onChange={handleInputChange} />
                                     {modalErrors.certifyingLabName && <div className="field-error">{modalErrors.certifyingLabName}</div>}
                                 </div>
+                                )}
+                                {!isDocument && (
                                 <div className="form-group">
-                                    <label className="form-label font-medium">Master Equipment: NABL Accreditation Details</label>
-                                    <input type="text" name="masterEquipNablDetails" className="form-control" placeholder="Enter accreditation details" value={formFields.masterEquipNablDetails} onChange={handleInputChange} />
+                                    <label className="form-label font-medium">Calibration Certificate No *</label>
+                                    <input type="text" name="calibrationCertificateNo" className={`form-control ${modalErrors.calibrationCertificateNo ? 'input-error' : ''}`} placeholder="Enter certificate number" value={formFields.calibrationCertificateNo} onChange={handleInputChange} />
+                                    {modalErrors.calibrationCertificateNo && <div className="field-error">{modalErrors.calibrationCertificateNo}</div>}
                                 </div>
+                                )}
+                                <div className="form-group">
+                                    <label className="form-label font-medium">{isDocument ? 'Approval Issue Date *' : 'Calibration Date *'}</label>
+                                    <input type="date" name="calibrationDate" className={`form-control ${modalErrors.calibrationDate ? 'input-error' : ''}`} value={formFields.calibrationDate} onChange={handleInputChange} />
+                                    {modalErrors.calibrationDate && <div className="field-error">{modalErrors.calibrationDate}</div>}
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label font-medium">{isDocument ? 'Approval Validity Till Date *' : 'Calibration Due Date *'}</label>
+                                    <input type="date" name="calibrationDueDate" className={`form-control ${modalErrors.calibrationDueDate ? 'input-error' : ''}`} value={formFields.calibrationDueDate} onChange={handleInputChange} />
+                                    {modalErrors.calibrationDueDate && <div className="field-error">{modalErrors.calibrationDueDate}</div>}
+                                </div>
+                                {isDocument && (
+                                <div className="form-group">
+                                    <label className="form-label font-medium">{isDocument ? 'Approving Authority *' : 'Calibrated By Laboratory *'}</label>
+                                    <input type="text" name="certifyingLabName" className={`form-control ${modalErrors.certifyingLabName ? 'input-error' : ''}`} placeholder={isDocument ? 'Enter approving authority' : 'Enter laboratory details'} value={formFields.certifyingLabName} onChange={handleInputChange} />
+                                    {modalErrors.certifyingLabName && <div className="field-error">{modalErrors.certifyingLabName}</div>}
+                                </div>
+                                )}
+                                {!isDocument && (<>
                                 <div className="form-group full-width">
-                                    <label className="form-label font-medium">Master Equipment: Description, Lab ID No. , Calibration Certificate No, Validity UP to</label>
-                                    <input type="text" name="masterEquipNoCertValidity" className="form-control" placeholder="Enter master equipment details (e.g. Cert No, Validity)" value={formFields.masterEquipNoCertValidity} onChange={handleInputChange} />
+                                    <label className="form-label font-medium">Master Equipment: Description, Lab ID No. , Calibration Certificate No, Validity UP to *</label>
+                                    <input type="text" name="masterEquipNoCertValidity" className={`form-control ${modalErrors.masterEquipNoCertValidity ? 'input-error' : ''}`} placeholder="Enter master equipment details (e.g. Cert No, Validity)" value={formFields.masterEquipNoCertValidity} onChange={handleInputChange} />
+                                    {modalErrors.masterEquipNoCertValidity && <div className="field-error">{modalErrors.masterEquipNoCertValidity}</div>}
+                                </div>
+                                <div className="form-group">
+                                    <label className="form-label font-medium">Master Equipment: NABL Accreditation Details *</label>
+                                    <input type="text" name="masterEquipNablDetails" className={`form-control ${modalErrors.masterEquipNablDetails ? 'input-error' : ''}`} placeholder="Enter accreditation details" value={formFields.masterEquipNablDetails} onChange={handleInputChange} />
+                                    {modalErrors.masterEquipNablDetails && <div className="field-error">{modalErrors.masterEquipNablDetails}</div>}
+                                </div>
+                                </>)}
+                                <div className="form-group full-width">
+                                    <label className="form-label font-medium">Upload PDF * <span style={{ fontWeight: 400, color: '#94a3b8' }}>(PDF only, max 2 MB)</span></label>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                                        <label className="slp-chip-btn" style={{ cursor: 'pointer' }}>
+                                            {formFields.itemCertificateFile ? 'Replace PDF' : 'Choose PDF'}
+                                            <input type="file" accept="application/pdf,.pdf" onChange={handleItemPdf} style={{ display: 'none' }} />
+                                        </label>
+                                        {formFields.itemCertificateFile && (
+                                            <>
+                                                <span style={{ fontSize: '13px', color: '#166534' }}>📎 {formFields.itemCertificateName || 'PDF attached'}</span>
+                                                <a href={formFields.itemCertificateFile} target="_blank" rel="noreferrer" download={formFields.itemCertificateName || 'document.pdf'} style={{ fontSize: '13px' }}>View</a>
+                                            </>
+                                        )}
+                                    </div>
+                                    {modalErrors.itemCertificateFile && <div className="field-error">{modalErrors.itemCertificateFile}</div>}
                                 </div>
                             </div>
                         </div>

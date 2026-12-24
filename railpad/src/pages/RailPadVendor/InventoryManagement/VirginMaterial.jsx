@@ -21,7 +21,7 @@ const VirginMaterial = ({ entries, setEntries, approvedSuppliers, sourceObjects,
 
     const availableSuppliers = React.useMemo(() => {
         if (sourceObjects && sourceObjects.length > 0) {
-            const filtered = sourceObjects.filter(src => 
+            const filtered = sourceObjects.filter(src => ['VERIFIED', 'APPROVED', 'COMPLETED'].includes(String(src.status || '').toUpperCase()) && 
                 src.materialName?.trim().toLowerCase() === 'virgin material' && 
                 src.materialType?.trim().toLowerCase() === form.type?.trim().toLowerCase()
             );
@@ -40,8 +40,6 @@ const VirginMaterial = ({ entries, setEntries, approvedSuppliers, sourceObjects,
         if (!form.ewayBillNumber.trim()) errs.ewayBillNumber = 'Required';
         if (!form.invoiceDate) errs.invoiceDate = 'Required';
         if (!form.ewayBillDate) errs.ewayBillDate = 'Required';
-        if (!form.tcNumber.trim()) errs.tcNumber = 'Required';
-        if (!form.tcDate) errs.tcDate = 'Required';
         if (!form.quantity || isNaN(form.quantity) || Number(form.quantity) <= 0) errs.quantity = 'Enter valid quantity';
         if (!form.document) errs.document = 'Document upload is required';
 
@@ -102,7 +100,6 @@ const VirginMaterial = ({ entries, setEntries, approvedSuppliers, sourceObjects,
                         { key: 'invoiceNumber', label: 'Invoice No.' },
                         { key: 'quantity', label: 'Qty (Kg)', numeric: true },
                         { key: 'used', label: 'Used (Kg)', numeric: true },
-                        { key: 'tcNumber', label: 'TC No.' },
                         { key: 'status', label: 'Status', isStatus: true },
                     ]}
                     onEdit={handleEdit}
@@ -123,8 +120,6 @@ const VirginMaterial = ({ entries, setEntries, approvedSuppliers, sourceObjects,
                             <FormInput label="E-way Bill Number" value={form.ewayBillNumber} onChange={v => set('ewayBillNumber', v)} error={errors.ewayBillNumber} placeholder="Numeric" type="text" inputMode="numeric" />
                             <FormDate label="Invoice Date" value={form.invoiceDate} onChange={v => set('invoiceDate', v)} error={errors.invoiceDate} />
                             <FormDate label="E-way Bill Date" value={form.ewayBillDate} onChange={v => set('ewayBillDate', v)} error={errors.ewayBillDate} />
-                            <FormInput label="Test Certificate Number" value={form.tcNumber} onChange={v => set('tcNumber', v)} error={errors.tcNumber} placeholder="TC Reference" />
-                            <FormDate label="Test Certificate Date" value={form.tcDate} onChange={v => set('tcDate', v)} error={errors.tcDate} />
                             <FormInput label="Quantity (Kgs)" value={form.quantity} onChange={v => set('quantity', v)} error={errors.quantity} type="number" min="0" step="0.01" placeholder="0.00" />
                             <FormFile label="Upload Document (PDF)" onChange={f => set('document', f)} current={form.document} error={errors.document} />
                         </div>

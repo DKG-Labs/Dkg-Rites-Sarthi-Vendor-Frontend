@@ -4,6 +4,32 @@ import { createPortal } from 'react-dom';
 import { apiService } from '../../../services/api';
 
 const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, existingEntries }) => {
+    // Manufacturers / suppliers declared by the vendor under Plant Declaration → Raw Material Source
+    const [declaredSources, setDeclaredSources] = useState([]);
+    useEffect(() => {
+        let active = true;
+        (async () => {
+            try {
+                const selectedPlant = JSON.parse(localStorage.getItem('selectedPlant'));
+                const plantId = selectedPlant ? selectedPlant.plantId : null;
+                const data = await apiService.getRawMaterialSources();
+                const list = (data || []).filter(e => !plantId || String(e.plantId) === String(plantId));
+                if (active) setDeclaredSources(list);
+            } catch (err) {
+                console.error('Failed to load declared raw material sources:', err);
+            }
+        })();
+        return () => { active = false; };
+    }, []);
+    const renderManufacturerOptions = (typeKey, current) => {
+        const names = [...new Set(declaredSources
+            .filter(src => String(src.rawMaterialType || '').toLowerCase().startsWith(typeKey))
+            .map(src => String(src.supplierName || '').trim())
+            .filter(Boolean))];
+        if (current && !names.includes(current)) names.unshift(current); // keep saved value on edit
+        if (names.length === 0) return <option value="" disabled>No manufacturer declared in Plant Declaration</option>;
+        return names.map(n => <option key={n} value={n}>{n}</option>);
+    };
     const formatDateForBackend = (dateStr) => {
         if (!dateStr) return null;
         // Handle yyyy-MM-dd from input
@@ -140,8 +166,8 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
         switch (material.id) {
             case 'hts-wire':
                 base.details = {
-                    grade: '3ply 3mm',
-                    manufacturer: 'Tata Steel',
+                    grade: '',
+                    manufacturer: '',
                     invoiceNo: '',
                     invoiceDate: '',
                     relaxationTest: '100 Hours Test',
@@ -188,8 +214,8 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                 break;
             case 'sgci-insert':
                 base.details = {
-                    grade: 'T-6901',
-                    manufacturer: 'Adianth',
+                    grade: '',
+                    manufacturer: '',
                     ewayBillNo: '',
                     ewayDate: new Date().toISOString().split('T')[0],
                     icNo: '',
@@ -199,7 +225,7 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
             case 'dowel':
                 base.details = {
                     grade: 'Type A',
-                    manufacturer: 'Manufacturer 1',
+                    manufacturer: '',
                     ewayBillNo: '',
                     ewayDate: new Date().toISOString().split('T')[0],
                     icNo: '',
@@ -678,9 +704,7 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                                 <label style={labelStyle}>Manufacturer</label>
                                 <select value={formData.details.manufacturer || ''} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
                                     <option value="">Select Manufacturer</option>
-                                    <option value="ACC Limited, Wadi">ACC Limited, Wadi</option>
-                                    <option value="Ultratech Cement">Ultratech Cement</option>
-                                    <option value="Ambuja Cement">Ambuja Cement</option>
+                                    {renderManufacturerOptions('cement', formData.details.manufacturer)}
                                 </select>
                             </div>
                             <div style={groupStyle}><label style={labelStyle}>Invoice Number</label><input type="text" value={formData.details.ewayBillNo || ''} onChange={(e) => handleChange(e, 'ewayBillNo', true)} required style={inputStyle} /></div>
@@ -801,15 +825,18 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                                 <label style={labelStyle}>Grade / Spec</label>
                                 <select value={formData.details.grade || ''} onChange={(e) => handleChange(e, 'grade', true)} required style={inputStyle}>
                                     <option value="">Select Grade</option>
-                                    <option value="3ply 3mm">3ply 3mm</option>
+                                    <option value="3-ply 3 mm">3-ply 3 mm</option>
+                                    <option value="7-ply 9.5 mm">7-ply 9.5 mm</option>
+                                    {formData.details.grade && !['3-ply 3 mm', '7-ply 9.5 mm'].includes(formData.details.grade) && (
+                                        <option value={formData.details.grade}>{formData.details.grade}</option>
+                                    )}
                                 </select>
                             </div>
                             <div style={groupStyle}>
                                 <label style={labelStyle}>Manufacturer</label>
                                 <select value={formData.details.manufacturer || ''} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
                                     <option value="">Select Manufacturer</option>
-                                    <option value="Tata Steel">Tata Steel</option>
-                                    <option value="JSPL">JSPL</option>
+                                    {renderManufacturerOptions('hts wire', formData.details.manufacturer)}
                                 </select>
                             </div>
                             <div style={groupStyle}><label style={labelStyle}>Invoice Number</label><input type="text" value={formData.details.invoiceNo || ''} onChange={(e) => handleChange(e, 'invoiceNo', true)} required style={inputStyle} /></div>
@@ -1025,9 +1052,7 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                             <label style={labelStyle}>Manufacturer</label>
                             <select value={formData.details.manufacturer || ''} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
                                 <option value="">Select Manufacturer</option>
-                                <option value="FOSROC">FOSROC</option>
-                                <option value="BASF">BASF</option>
-                                <option value="Sika">Sika</option>
+                                {renderManufacturerOptions('admixture', formData.details.manufacturer)}
                             </select>
                         </div>
                         <div style={groupStyle}>
@@ -1064,16 +1089,21 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                     <div style={gridStyle}>
                         <div style={groupStyle}>
                             <label style={labelStyle}>Type of Insert</label>
-                            <select value={formData.details.grade || 'T-6901'} onChange={(e) => handleChange(e, 'grade', true)} required style={inputStyle}>
+                            <select value={formData.details.grade || ''} onChange={(e) => handleChange(e, 'grade', true)} required style={inputStyle}>
+                                <option value="">Select Grade</option>
                                 <option value="T-6901">T-6901</option>
-                                <option value="T-3815">T-3815</option>
+                                <option value="T-381">T-381</option>
+                                {formData.details.grade && !['T-6901', 'T-381'].includes(formData.details.grade) && (
+                                    <option value={formData.details.grade}>{formData.details.grade}</option>
+                                )}
                                 <option value="T-3705">T-3705</option>
                             </select>
                         </div>
                         <div style={groupStyle}>
                             <label style={labelStyle}>Manufacturer</label>
-                            <select value={formData.details.manufacturer || 'Adianth'} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
-                                <option value="Adianth">Adianth</option>
+                            <select value={formData.details.manufacturer || ''} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
+                                <option value="">Select Manufacturer</option>
+                                {renderManufacturerOptions('sgci insert', formData.details.manufacturer)}
                             </select>
                         </div>
                         <div style={groupStyle}>
@@ -1110,9 +1140,9 @@ const InventoryForm = ({ material, onClose, onSubmit, onDelete, initialData, exi
                         </div>
                         <div style={groupStyle}>
                             <label style={labelStyle}>Manufacturer</label>
-                            <select value={formData.details.manufacturer || 'Manufacturer 1'} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
-                                <option value="Manufacturer 1">Manufacturer 1</option>
-                                <option value="Manufacturer 2">Manufacturer 2</option>
+                            <select value={formData.details.manufacturer || ''} onChange={(e) => handleChange(e, 'manufacturer', true)} required style={inputStyle}>
+                                <option value="">Select Manufacturer</option>
+                                {renderManufacturerOptions('dowel', formData.details.manufacturer)}
                             </select>
                         </div>
                         <div style={groupStyle}>
