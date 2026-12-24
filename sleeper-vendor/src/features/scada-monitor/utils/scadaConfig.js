@@ -27,6 +27,7 @@ export const SCADA_MANUFACTURERS = [
     { label: 'Raghavendra Rail Infrastructure Pvt. Ltd.', value: 'RRIPL' },
     { label: 'Ashi Private Limited', value: 'ASHL' },
     { label: 'Tayal & Co.', value: 'TYL' },
+    { label: 'Jay Prestressed Products Ltd.', value: 'JPPL' },
 ];
 
 export const SCADA_UNITS = [
@@ -65,6 +66,7 @@ export const SCADA_UNITS = [
     { label: 'Harihar', code: 'HRR', manufacturer: 'RRIPL' },
     { label: 'Rewari', code: 'ASL', manufacturer: 'ASHL' },
     { label: 'Rukhi Gohana', code: 'TYL', manufacturer: 'TYL', aliases: ['Rukhi'] },
+    { label: 'Kosikalan', code: 'KSK', manufacturer: 'JPPL', aliases: ['Kosi Kalan'] },
 ];
 
 export const DEFAULT_LINES = ['U1', 'U2'];
