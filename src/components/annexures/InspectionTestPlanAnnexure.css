@@ -60,7 +60,7 @@
 }
 
 .itp-value {
-  color: #d00;
+  color: #000;
   font-weight: normal;
   font-size: 12px;
 }
@@ -499,6 +499,46 @@
 /* Compact row spacing in tables */
 .itp-table tr {
   height: auto;
+}
+
+/* Every heading/label printed right above a table: clear gap so the PDF capture
+   (which draws text ~2-3px lower) never lands it on the table's top border */
+.itp-page .itp-section-heading,
+.itp-page .itp-section-title,
+.itp-page .itp-section-subtitle,
+.itp-page .itp-subsection-title,
+.itp-page .itp-table-title,
+.itp-page .itp-table-subtitle,
+.itp-page .itp-notes-title,
+.itp-page .itp-undertaking-title {
+  line-height: 1.4;
+  margin-bottom: 8px;
+  padding-bottom: 2px;
+  text-underline-offset: 2px;
+}
+
+.itp-page .itp-table-title {
+  margin-top: 8px;
+  margin-bottom: 4px;
+}
+
+/* Breathing room inside every ITP table cell: the PDF capture draws text ~2-3px lower,
+   so extra bottom padding keeps it off the border */
+.itp-page table th,
+.itp-page table td {
+  padding: 6px 8px 9px;
+  line-height: 1.4;
+}
+
+/* Case / Book / Set on one line */
+.itp-page .itp-info-row {
+  column-gap: 24px;
+}
+
+.itp-page .itp-info-item {
+  flex: 0 1 auto;
+  align-items: baseline;
+  white-space: nowrap;
 }
 
 /* Remove extra spacing from paragraphs */

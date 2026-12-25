@@ -17,7 +17,7 @@ export const ANNEXURE_LIST = [
     title: 'Inspection & Test Plan',
     subtitle: 'Complete Inspection & Test Plan for Elastic Rail Clip MK-III/MK-V',
     cardTitle: 'Inspection & Test Plan',
-    code: 'Pages 1-8 of 18',
+    code: 'Pages 1-8 of 19',
     icon: '📑',
     category: 'general',
     component: InspectionTestPlanAnnexure

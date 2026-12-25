@@ -5,7 +5,7 @@ import './InspectionTestPlanAnnexure.css';
 /**
  * InspectionTestPlanAnnexure - Complete 8-page Inspection & Test Plan
  * Combines all pages into a single continuous document
- * Pages 1-8 of 18 total pages
+ * Pages 1-8 of 19 total pages (text per RITES ERC ITP QA/WR/MECH, IRS/T-31-2025)
  */
 const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
   return (
@@ -17,7 +17,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-1">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="1 of 18"
+          pageNo="1 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -45,7 +45,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
             <div className="itp-numbered-item">
               <span className="itp-number">1.</span>
               <span className="itp-label">Specification /Drawing :</span>
-              <span className="itp-text">RDSO Drg. No. T-3701 ALT-7 & T-3919 Alt-2 & IRS/T-31-2025 (Sixth Revision)</span>
+              <span className="itp-text">RDSO Drg. No. T-3701 ALT-7 & T-5919 Alt-2 & IRS/T-31-2025 (Sixth Revision)</span>
             </div>
             <div className="itp-numbered-item">
               <span className="itp-number">2.</span>
@@ -95,7 +95,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
           <div className="itp-table-title">
             DOUBLE SAMPLING AQL PLANS FOR NORMAL INSPECTION GENERAL INSPECTION LEVEL-II
           </div>
-          <div className="itp-table-subtitle">Annexure-V</div>
+          <div className="itp-table-subtitle">Annexure-III</div>
 
           {/* Sampling Plan Table */}
           <table className="itp-table sampling-table">
@@ -128,7 +128,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>3<br/>4</td>
                 <td>0<br/>1</td>
                 <td>2<br/>2</td>
-                <td rowSpan="7" colSpan="2">If only one clip fails in the first sample, the second sample of clips shall be tested. In case that the sample size is twice the sample size of the first sample. All the clips in the lot or sample of clips should be tested and shall be accepted if the clips should pass the test for acceptance of the lot, i.e., in case one clip fails the lot will be rejected.</td>
+                <td rowSpan="7" colSpan="2">If only one clip fails in the first sample, a second sample of clips will be drawn such that the sample size is twice the sample size of the first sample. All the clips in the second sample of clips should be tested and each clip should pass the test for acceptance of the lot, i.e., in case one clip fails the lot will be rejected.</td>
               </tr>
               <tr>
                 <td>281-500</td>
@@ -193,7 +193,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>315<br/>630</td>
                 <td>11<br/>26</td>
                 <td>16<br/>27</td>
-                <td>#<br/>18</td>
+                <td>7<br/>18</td>
                 <td>11<br/>19</td>
               </tr>
             </tbody>
@@ -205,22 +205,22 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
             <div className="itp-note-item">
               <span className="itp-note-number">i.</span>
               <span className="itp-note-content">
-                Notes: In the first sample, if the numbers of failed pieces are equal to the acceptance
-                number (a), the lot shall be accepted. If, the number of failed pieces in equal to or more
-                than the number given under column ®, the lot shall be rejected.
+                In the first sample, if the numbers of failed pieces are equal to the acceptance
+                number (a), the lot shall be accepted. If, the number of failed pieces is equal to or more
+                than the number given under column (r), the lot shall be rejected.
               </span>
             </div>
             <div className="itp-note-item">
               <span className="itp-note-number">ii.</span>
               <span className="itp-note-content">
-                If the numbers exceed the acceptance number (a) but is less than the number given
-                under column ®, the second sample should be considered.
+                If the failed pieces exceed the acceptance number (a) but are less than the number given
+                under column (r), the second sample should be considered.
               </span>
             </div>
             <div className="itp-note-item">
               <span className="itp-note-number">iii.</span>
               <span className="itp-note-content">
-                If the cumulative failed pieces equal or exceed the rejection number ®, the lot shall be
+                If the cumulative failed pieces equal or exceed the rejection number (r), the lot shall be
                 rejected. The cumulative failed pieces are the total number of failed pieces in the first
                 and second samples.
               </span>
@@ -235,7 +235,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-2">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="2 of 18"
+          pageNo="2 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -248,14 +248,14 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
             <span className="itp-text">
               The cut bars shall be subjected to 100% crack detection by Magnetic Particle Crack
               Detector Machine as per IS 3703:2004 before using them into production to ensure that
-              the cut bars are free from harmful defects. (Ref. Cl. No. 6.2.1)
+              the cut bars are free from harmful seams and other defects. (Ref. Cl. No. 5.2.)
             </span>
           </div>
 
           {/* Test Parameters Table Title */}
           <div className="itp-section-title">
-            TOE LOAD, TOE DEFLECTION, WEIGHT & FLAT BEARING CONTACT LENGTH OF<br/>
-            ANTI-CREEP ELASTIC RAIL CLIPS
+            TOE-LOAD, TOE-DEFLECTION, WEIGHT & FLAT BEARING CONTACT LENGTH OF<br/>
+            DIFFERENT ELASTIC RAIL CLIPS
           </div>
           <div className="itp-section-subtitle">Annexure-V</div>
 
@@ -265,12 +265,12 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
               <tr>
                 <th rowSpan="2">Drawing No.</th>
                 <th rowSpan="2">Type of clip</th>
-                <th rowSpan="2">Nominal tolerances as per clause 6.2</th>
-                <th rowSpan="2">Dia. (mm) Weight of clip (g)</th>
+                <th rowSpan="2">Dia (mm) (tolerances as per clause 4.9)</th>
+                <th rowSpan="2">Nominal Weight of clip (g)</th>
                 <th rowSpan="2">Tolerance in weight (g)</th>
                 <th rowSpan="2">Toe deflection (mm)</th>
-                <th rowSpan="2">Toe load range (kg) clause 7.8 / 6.2</th>
-                <th colSpan="2">Contact of surface flat toe clips clause</th>
+                <th rowSpan="2">Toe load range (kg) Clause 7.8</th>
+                <th colSpan="2">Contact of surface for flat toe clips clause 7.6.2</th>
               </tr>
               <tr>
                 <th>Major axis (mm) Min.</th>
@@ -291,7 +291,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
               </tr>
               <tr>
                 <td>RDSO/T-3701</td>
-                <td>ERC Mk-III</td>
+                <td>ERC Mk-III flat toe</td>
                 <td>20.64</td>
                 <td>920</td>
                 <td>+17 / -16</td>
@@ -301,9 +301,9 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>8</td>
               </tr>
               <tr>
-                <td>RDSO/T-3919</td>
+                <td>RDSO/T-5919</td>
                 <td>ERC Mk-V</td>
-                <td>23.00 and 20.64 for central portion</td>
+                <td>23.00 and 20.64 for central leg portion</td>
                 <td>1088</td>
                 <td>+20 / -20</td>
                 <td>13.5</td>
@@ -414,7 +414,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-3">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="3 of 18"
+          pageNo="3 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -446,7 +446,9 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>
                   Surface of the as rolled bars shall be reasonably smooth, free from distortion, twist & kinks and shall be substantially straight.
                   <br/><br/>
-                  The bars shall be free from harmful defects namely folds, laps, cracks, deep pits, grooves, seams or scaling which may lead to cracking during hardening or impair serviceability.
+                  The bars shall be free from harmful defects namely folds, laps, cracks, deep pits, grooves, excessive scaling which may lead to cracking during hardening or impair serviceability.
+                  <br/><br/>
+                  Bars shall be free from internal defects, such as piping, segregation which may impair serviceability.
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 4.8 of IRS/T-31-2025<br/>(Two samples per heat)</td>
@@ -455,12 +457,10 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td rowSpan="2">(b)</td>
                 <td rowSpan="2">Chemical analysis</td>
                 <td>
-                  Bars shall be free from internal defects such as piping, segregation which may impair serviceability.
-                  <br/><br/>
-                  As per IS 3195 (Reaffirmed 2017) Gr. 55Si7
+                  As per IS 3195/(Reaffirmed 2017) Gr. 55Si7
                 </td>
                 <td></td>
-                <td rowSpan="2">Ref. Cl. No. 4.3.1 & Cl. 4.3.2 of IRS/T-31-2025<br/><br/>(Two samples per heat)<br/><br/>Test Method: Spectrographically<br/><br/>Ref. Cl. No. 4.5 of IRS/T-31-2025</td>
+                <td rowSpan="2">Ref. Cl. No. 4.3.1 & Cl. 4.3.2 of IRS/T-31-2025<br/><br/>(Two samples per heat)<br/><br/>Test Method: Spectrographically</td>
               </tr>
               <tr>
                 <td>
@@ -494,13 +494,13 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                         <td>% S</td>
                         <td>0.03 max</td>
                         <td>% S</td>
-                        <td>– 0.005</td>
+                        <td>+0.005</td>
                       </tr>
                       <tr>
                         <td>% P</td>
                         <td>0.03 max</td>
                         <td>% P</td>
-                        <td>– 0.005</td>
+                        <td>+0.005</td>
                       </tr>
                     </tbody>
                   </table>
@@ -512,14 +512,14 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>Inclusion rating</td>
                 <td>Shall not be worse than 2.0 at A, B, C, D both for thick & thin series.</td>
                 <td></td>
-                <td>(Two samples per heat)<br/>Test method:<br/>IS 4163-2004<br/>(Re-affirmed 2017)<br/>Ref. Cl. No. 4.4 of IRS/T-31-2025</td>
+                <td>Ref. Cl. No. 4.5 of IRS/T-31-2025<br/>(Two samples per heat)<br/>Test method:<br/>IS 4163-2004<br/>(Re-affirmed 2017)</td>
               </tr>
               <tr>
                 <td>(d)</td>
                 <td>Grain size</td>
                 <td>Grain size of as rolled bars shall be 6 or finer</td>
                 <td></td>
-                <td>(Two samples per heat)<br/>Test Method:<br/>IS 4748:2009<br/>(Re-affirmed 2017)</td>
+                <td>Ref. Cl. No. 4.4 of IRS/T-31-2025<br/>(Two samples per heat)<br/>Test Method:<br/>IS 4748/2009<br/>(Re-affirmed 2017)</td>
               </tr>
               <tr>
                 <td>(e)</td>
@@ -539,7 +539,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-4">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="4 of 18"
+          pageNo="4 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -583,7 +583,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td rowSpan="2">(h)</td>
                 <td rowSpan="2">Marking</td>
                 <td>
-                  The bars supplied shall be distinctly marked with paint at the extreme ends with different colours to be related with the heat number of materials by which steel may be traced to the cast from which it has been made. The bars of different heats shall not be mixed up in the same bundle and the bars of each heat shall be stored in stacks heat wise.
+                  The bars supplied shall be distinctly marked with paint at the extreme ends with different colours to be related with the heat number of materials by which steel may be traced to the cast from which it has been made. The bars of different heats shall not be mixed up and shall be stored in stacks heat wise.
                 </td>
                 <td></td>
                 <td rowSpan="2">Ref. Cl. No. 4.10 of IRS/T-31-2025</td>
@@ -610,7 +610,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-5">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="5 of 18"
+          pageNo="5 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -633,8 +633,8 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
             </thead>
             <tbody>
               <tr>
-                <td rowSpan="2">(a)</td>
-                <td rowSpan="2">Visual/Free dom from defects</td>
+                <td>(a)</td>
+                <td>Visual/Free dom from defects</td>
                 <td>
                   Clips shall be free from harmful surface defects such as seams, laps, rough or jagged and imperfect edges.
                   <br/><br/>
@@ -643,32 +643,29 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                   Sampling of clips and acceptance/rejection of the lot for freedom from defects will be as per 7.3.2 and 7.3.3
                 </td>
                 <td></td>
-                <td rowSpan="2">Ref. Cl. No. 7.4 of IRS/T-31-2025<br/><br/>Test method:<br/>micro-etching:<br/>IS:7739 (part-5)<br/>(Re-affirmed 2018)</td>
+                <td>Ref. Cl. No. 7.4 of IRS/T-31-2025<br/><br/>Test method:<br/>micro-etching:<br/>IS:7739 (part-5)<br/>(Re-affirmed 2018)</td>
               </tr>
               <tr>
+                <td rowSpan="3">(b)</td>
+                <td rowSpan="3">Dimensional</td>
                 <td>
                   As per inspection gauges:
                   <br/>Drg No. RDSO/T-3746 Alt-4 for MK-III ERC,
                   <br/>Drg. No. RDSO/T-5920 Alt-2 for MK-V ERC
                 </td>
                 <td></td>
+                <td rowSpan="3">Ref. Cl. No. 7.6 of IRS/T-31-2025<br/><br/>*Should be checked after the material found suitable in application & deflection test.</td>
               </tr>
               <tr>
-                <td>(b)</td>
-                <td>Dimensional</td>
                 <td>
-                  7.6.1 The sample clips shall be checked for the dimensions by means of inspection gauges as per RDSO drawings, and shall meet the requirement of dimensions and tolerances as provided in the drawings of Inspection gauges. The diameter of front arch position of ERC shall be checked by Vernier caliper showing digital display, in two perpendicular directions of the ERC at front arch and at average value shall not be less than 20.4 /mm for ERC Mk-III & ERC-J and 20.81 for ERC Mk-V 7.6.2
+                  7.6.1 The sample clips shall be checked for the dimensions by means of inspection gauges as per RDSO drawings, and shall meet the requirement of dimensions and tolerances as provided in the drawings of Inspection gauges. The diameter of front arch position of ERC shall be checked by Vernier caliper showing digital display, in two perpendicular directions of the ERC at front arch and average value shall not be less than 20.47mm for ERC Mk-III & ERC-J and 22.81 for ERC Mk-V
                 </td>
                 <td></td>
-                <td>Ref. Cl. No. 7.6 of IRS/T-31-2025<br/><br/>Should be checked after the material found suitable in application & deflection test.</td>
               </tr>
               <tr>
-                <td></td>
-                <td></td>
                 <td>
-                  The sample clips shall also be examined for the flat bearing lengths of the major & minor axis of toe of the clip with the rail flange in the rail fastening assembly. For this purpose, the major and minor axis of the elliptical contact surface shall be measured to meet the requirements given in Annexure-V. For ensuring that the flat toe bearing area of the toe of the clip with rail flange slope surface at the major and minor axis, a filler 0.05mm thick shall not pass under the toe of clip along the major and minor axis of the clip. In case of ERC-I, the clips shall be examined in a similar way as indicated above, but for the bearing length of the toe on rail seat which shall be between 10-15 mm.
+                  7.6.2 The sample clips shall also be examined for the flat bearing lengths of the major & minor axis of toe of the clip with the rail flange in the rail seat assembly or in fixture, which deflects the clip to the same extent as in the rail fastening assembly. For this purpose, the major and minor axis of the elliptical contact surface shall be measured to meet the requirements given in Annexure-V. For ensuring that the flat toe bearing area of the toe of the clip with rail flange slope surface at the major and minor axis, a filer 0.05mm thick shall not pass under the toe of clip along the major and minor axis of the clip. In case of ERC-J, the clips shall be examined in a similar way as indicated above, but for the bearing length of the toe on rail seat which shall be between 10-15 mm.
                 </td>
-                <td></td>
                 <td></td>
               </tr>
             </tbody>
@@ -682,7 +679,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-6">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="6 of 18"
+          pageNo="6 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -735,19 +732,19 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                         <td>% S</td>
                         <td>0.03 max</td>
                         <td>% S</td>
-                        <td>– 0.005</td>
+                        <td>+0.005</td>
                       </tr>
                       <tr>
                         <td>% P</td>
                         <td>0.03 max</td>
                         <td>% P</td>
-                        <td>– 0.005</td>
+                        <td>+0.005</td>
                       </tr>
                     </tbody>
                   </table>
                 </td>
                 <td></td>
-                <td rowSpan="2">Ref. Cl. No. 7.1 with 4.3.1 & Cl. 4.3.2 of IRS/T-31-2025<br/><br/>(One sample per Lot)<br/><br/>Test Method: Spectrographically<br/><br/>Ref. Cl. No. 7.2 of IRS/T-31-2025</td>
+                <td rowSpan="2">Ref. Cl. No. 7.1 with 4.3.1 & Cl. 4.3.2 of IRS/T-31-2025<br/><br/>(One sample per Lot)<br/><br/>Test Method: Spectrographically</td>
               </tr>
               <tr>
                 <td></td>
@@ -767,22 +764,22 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                   </table>
                 </td>
                 <td></td>
-                <td>Test Method: IS:1586 Pt.2 for RC</td>
+                <td>Ref. Cl. No. 7.2 of IRS/T-31-2025<br/><br/>Test Method: IS:1586 Pt.2 for RC</td>
               </tr>
               <tr>
                 <td>(e)</td>
                 <td>Depth of decarburizat ion Test</td>
                 <td>
-                  Average total depth of decarburization (partial+ complete) tested with magnification of 100X at five deepest decarburized zones shall not be more than d/10 or 0.25 mm whichever is less for acceptance of material (where, d=bar dia.)
+                  Average total depth of decarburization (partial+ complete) tested with magnification of 100X at five deepest decarburized zones shall not be more than d/100 or 0.25mm whichever is less for acceptance of material (where, d=bar dia.)
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 7.3 of IRS/T-31-2025<br/><br/>Test method: IS: 6396-2000</td>
               </tr>
               <tr>
-                <td>(g)</td>
+                <td>(f)</td>
                 <td>Microstruct ure</td>
                 <td>
-                  Sample of clip shall be properly examined for microstructure. Sample prepared for micro examination shall be etched with 2% nital. Microstructure of the clip should reveal tempered martensite structure across the section excluding the decarburized layer at 500X /1000X magnification.
+                  Sample clips shall be microscopically examined for microstructure. Sample prepared for micro examination shall be etched with 2% nital. Microstructure of the clip should reveal tempered martensite structure across the section excluding the decarburized layer at 500X /1000X magnification.
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 7.4.3 of IRS/T-31-2025</td>
@@ -798,7 +795,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>(h)</td>
                 <td>Application & Deflection</td>
                 <td>
-                  The sample clips shall be tested by driving into a fixture i.e.(Application Deflection Block as per RDSO drawing of the relevant clip.) through horizontal pushing by Hydraulic or Power Press or using any suitable arrangement, which deflects the clip to the same extent as in the rail fastening assembly. The clips shall then be removed from the fixture and this process is to be repeated successively thrice. On 3rd drive clips to be checked for flat bearing length as per clause 7.6.2 and for Toe Load as per clause 7.8.
+                  The sample clips shall be tested by driving into a fixture i.e.(Application Deflection Block as per RDSO drawing of the relevant clip.) through horizontal pushing by Hydraulic Jack or Power Press or using any suitable arrangement, which deflects the clip to the same extent as in the rail fastening assembly. The clips shall then be removed from the fixture and this process is to be repeated successively thrice. On 3rd drive clips to be checked for flat bearing length as per clause 7.6.2 and for Toe Load as per clause 7.8.
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 7.7 of IRS/T-31-2025</td>
@@ -814,7 +811,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-7">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="7 of 18"
+          pageNo="7 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -871,7 +868,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>l)</td>
                 <td>Stress Test:</td>
                 <td>
-                  This test shall be carried out at RDSO, only at the time of type approval of firm in the category of Developmental Vendors. Out of eight samples, four sample clips having higher toe load shall be tested for stress test as per test scheme enclosed as Annexure - XIV. The value of the stress in the clip shall not be more than 1148 Kg/mm2.
+                  This test shall be carried out at RDSO, only at the time of initial approval of firm in the category of Developmental Vendors. Out of eight samples, four sample clips having higher toe load shall be tested for stress test as per test scheme enclosed as Annexure - XIV. The value of the stress in the clip shall not be more than 148 Kg/mm2.
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 7.10 of IRS/T-31-2025</td>
@@ -880,7 +877,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>m)</td>
                 <td>Protection</td>
                 <td>
-                  The clips shall be cleaned off all rust & protected with coating of boiled linseed oil as per IS:77-1976 (RA2019) or any other rust preventing compound approved by the purchaser.
+                  The clips shall be cleaned off all rust & protected with one coat of boiled linseed oil as per IS:77-1976 (RA2019) or any other rust preventing compound approved by the purchaser.
                 </td>
                 <td></td>
                 <td>Ref. Cl. No. 9.0 of IRS/T-31-2025</td>
@@ -889,12 +886,12 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td>n)</td>
                 <td>Packing</td>
                 <td>
-                  The clips shall be packed in double gunny bags/polythene bags, each bag containing 50 clips. A maximum of 1 bar with less than 50 nos. is allowed in a consignment.
+                  The clips shall be packed in double gunny bags/polythene bags, each bag containing 50 clips. A maximum of 1 bag with less than 50 nos. is allowed in a consignment.
                   <br/><br/>
-                  Not more than one gunny bag / polythene bags shall be filled with less than 50 clips which should be clearly mentioned by the manufacturer on the dispatch particulars giving the bag numbers (as painted thereon) and number of clips.
+                  Not more than one gunny bag / polythene bags shall be filled with less than 50 clips which should be clearly mentioned by the manufacturer in the dispatch particulars giving the bag numbers (as painted thereon) and number of clips.
                 </td>
                 <td></td>
-                <td>Ref. Cl. No. 10 of IRS/T-31-2025<br/><br/>Ref: SECR letter No. SECR/HQ/Engg/ CSP/EKB/Imp/2 001 dated 16.05.2018</td>
+                <td>Ref. Cl. No. 10 of IRS/T-31-2025<br/><br/>Ref: SECR letter NO SECR/<wbr/>HQ/<wbr/>Engg/<wbr/>CSP/<wbr/>KGB/<wbr/>Insp/<wbr/>2001 dated 16.05.2018</td>
               </tr>
             </tbody>
           </table>
@@ -907,7 +904,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
       <div className="itp-page page-8">
         <AnnexureHeader
           selectedCall={selectedCall}
-          pageNo="8 of 18"
+          pageNo="8 of 19"
           preparedBy="KJM"
           checkedBy="CSR"
           approvedBy="GM(I)/WR"
@@ -927,8 +924,8 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
             </thead>
             <tbody>
               <tr>
-                <td rowSpan="2"></td>
-                <td rowSpan="2"></td>
+                <td></td>
+                <td></td>
                 <td>
                   The packing shall be sound to ensure that there is no loss or damage to the clips during transits. The gunny bags / polythene bags should not have any exterior stitching whatsoever, except for the edge to be sealed.
                   <br/><br/>
@@ -940,20 +937,15 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
                 <td></td>
               </tr>
               <tr>
+                <td>o)</td>
+                <td>Marking</td>
                 <td>
                   All clips shall bear clear inscription of stamp at the heel of the clip to indicate:
                   <br/><br/>
-                  Manufacturer's name
+                  Manufacturer's Initial
                   <br/>Last one digit of the year of manufacture
                   <br/>Lot No. of the year.
                 </td>
-                <td></td>
-                <td></td>
-              </tr>
-              <tr>
-                <td>o)</td>
-                <td>Marking</td>
-                <td></td>
                 <td></td>
                 <td>Ref. Cl. No. 5.4 of IRS/T-31-2025</td>
               </tr>
@@ -964,7 +956,7 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
           <div className="itp-undertaking-section">
             <div className="itp-undertaking-title">Undertaking</div>
             <div className="itp-undertaking-item">
-              a) I have understood all the applicable Specifications, Drawings, PO, Q&P Check Sheets etc. and no further clarification/modification is required in this regard.
+              a) I have understood all the applicable Specifications, Drawings, PO, QAP Check Sheets etc. and no further clarification/modification is required in this regard.
             </div>
             <div className="itp-undertaking-item">
               b) I have understood all the tests (including their test methods) to be conducted during this inspection.
@@ -989,37 +981,37 @@ const InspectionTestPlanAnnexure = ({ data = {}, selectedCall }) => {
               i. Sampling shall be done according to IS 2500 - 2000 Pt-1 single sampling plan (normal) unless mentioned otherwise.
             </div>
             <div className="itp-footer-note-item">
-              ii. In case a quality plan is mentioned in the Purchase Order, the Inspecting Engineer will also take into consideration the inspection and mention the same in Inspection Records.
+              ii. In case a quality plan is mentioned in the Purchase Order, the Inspecting Engineer shall also take the same into consideration during inspection and mention the same in Inspection Records.
             </div>
             <div className="itp-footer-note-item">
               iii. In case purchase order mentions different drawing/specification, then that will be applicable.
             </div>
             <div className="itp-footer-note-item">
-              iv. If actual sample size of the product don't permit cutting of the required test parameter like (hardness/chemical/decarb/inclusion/microstructure etc.) then the nearest specified test parameter like specified parameters which is/are feasible (in terms of size/shape of sample piece/test specimen intended for respective tests) and the same shall be mentioned in Inspection Records/Report.
+              iv. If actual size/shape of the product didn't permit cutting of test sample for a particular specified test parameter like tensile/bend, etc., then MTC/Lab TC for the same shall be taken into consideration, subject to testing of those specified parameters which is/are feasible (in terms of size/shape of sample piece/test specimen intended for respective tests) and the same shall be mentioned in Inspection Records/Report.
             </div>
             <div className="itp-footer-note">
               <strong>Important:</strong>
             </div>
             <div className="itp-footer-note-item">
-              1. Do not check original PO (Either in physical form or online)
+              1. Cross check original PO (Either in physical form or online)
             </div>
             <div className="itp-footer-note-item">
-              2. Cross check Inspection Plan/one time than the office of inspection mentioned in PO
+              2. Do not undertake inspection elsewhere other than the place of inspection mentioned in PO.
             </div>
             <div className="itp-footer-note-item">
               3. Do not undertake inspection if the quantity offered is less than the quantity mentioned in the call letter.
             </div>
             <div className="itp-footer-note-item">
-              4. Do not accept samples provided in PO or authorized by client.
+              4. Do not inspect part quantity unless provided in PO or authorized by client.
             </div>
             <div className="itp-footer-note-item">
-              5. Do not accept samples offered on after drawing samples for lab/in-house testing and before leaving the site.
+              5. Stamp/seal complete offered lot after drawing samples for lab/in-house testing and before leaving the site.
             </div>
             <div className="itp-footer-note-item">
-              6. Use check-sheets for recording observations.
+              6. Use check sheet for recording observations.
             </div>
             <div className="itp-footer-note-item">
-              7. In case of any discrepancy in PO/Drawing/Drawing/Q&P/Technical Spec annexed with PO, the same shall be brought into the notice of vendor as well as CM for seeking necessary clarification from Purchaser/Client.
+              7. In case of any ambiguity in PO/Specification/Drawing/QAP/Technical Spec. annexed with PO, the same shall be brought into the notice of vendor as well as CM for seeking necessary clarification from Purchaser/Client.
             </div>
           </div>
         </div>
