@@ -14,7 +14,7 @@ import './AnnexureFooter.css';
  */
 const AnnexureFooter = ({
   // stampText = 'STAMP',
-  signatureLabel = 'Name & signature of IE',
+  // signatureLabel = 'Name & signature of IE',
   signatureName = 'Dharm Singh Fartyal',
   signatureDesignation = 'Sr. Manager (Mech.)',
   signatureLocation = 'RITES Ltd. / W.R. MUMBAI - 21'
@@ -25,7 +25,7 @@ const AnnexureFooter = ({
         {/* <div className="annexure-stamp-placeholder">{stampText}</div> */}
       </div>
       <div className="annexure-signature-section">
-        <div className="annexure-signature-label">{signatureLabel}</div>
+        {/* Name & signature of IE label removed — IE name is stamped on each PDF page */}
         {/* <div className="annexure-signature-name">{signatureName}</div>
         <div className="annexure-signature-designation">{signatureDesignation}</div>
         <div className="annexure-signature-location">{signatureLocation}</div> */}

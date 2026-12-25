@@ -104,7 +104,6 @@ const FinalChemicalAnalysisAnnexure = ({ data = [], selectedCall }) => {
       <div className="annexure-footer">
         <div className="annexure-signature-section">
           <div className="annexure-signature-right">
-            <div className="annexure-signature-label">Name & signature of IE</div>
           </div>
         </div>
       </div>
