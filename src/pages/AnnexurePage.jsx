@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import InclusionRatingAnnexure from '../components/annexures/InclusionRatingAnnexure';
 import ApplicationDeflectionAnnexure from '../components/annexures/ApplicationDeflectionAnnexure';
-import { captureElementToPdfBlob } from '../utils/annexurePdfUtils';
+import { captureElementToPdfBlob, resolveIeName } from '../utils/annexurePdfUtils';
 import { ANNEXURE_LIST } from '../data/annexureList';
 import { fetchAnnexureData } from '../data/annexureData';
 import { annexureService } from '../services/annexureService';
@@ -216,7 +216,8 @@ const AnnexurePage = ({
 
       const pdfBlob = await captureElementToPdfBlob(annexureElement, {
         filename,
-        orientation: selectedAnnexure.orientation || 'landscape'
+        orientation: selectedAnnexure.orientation || 'landscape',
+        ieName: resolveIeName(selectedCall)
       });
 
       const url = URL.createObjectURL(pdfBlob);
@@ -301,7 +302,8 @@ const AnnexurePage = ({
         // Capture the hidden container using landscape orientation as default
         const pdfBlob = await captureElementToPdfBlob(allAnnexuresRef.current, {
           filename,
-          orientation: 'landscape'
+          orientation: 'landscape',
+          ieName: resolveIeName(selectedCall)
         });
 
         if (onAllGenerated) {

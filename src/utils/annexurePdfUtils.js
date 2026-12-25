@@ -200,6 +200,24 @@ const addElementToPdf = async (element, pdf, options) => {
  * @param {Object} options - { orientation, unit, format }
  * @returns {Promise<Blob>}
  */
+// IE who did the inspection, from the call row (no logged-in fallback: the vendor is logged in here)
+export const resolveIeName = (call = {}) => String(call.ie_name || call.ieName || call.assignedIeName
+  || call.assigned_ie_name || call.assignedToUserName || '').trim();
+
+// Every page: "This is System Generated Report" bottom-left, IE name bottom-right
+const stampFooter = (pdf, ieName = '') => {
+  pdf.setFont('helvetica', 'italic');
+  pdf.setFontSize(8);
+  pdf.setTextColor(0, 0, 0);
+  for (let p = 1; p <= pdf.internal.getNumberOfPages(); p++) {
+    pdf.setPage(p);
+    const w = pdf.internal.pageSize.getWidth();
+    const y = pdf.internal.pageSize.getHeight() - 4;
+    pdf.text('This is System Generated Report', 8, y);
+    if (ieName) pdf.text(ieName, w - 8, y, { align: 'right' });
+  }
+};
+
 export const captureElementToPdfBlob = async (element, options = {}) => {
   const {
     orientation = 'landscape',
@@ -237,6 +255,7 @@ export const captureElementToPdfBlob = async (element, options = {}) => {
       await addElementToPdf(element, pdf, options);
     }
 
+    stampFooter(pdf, options.ieName);
     console.log('[PDF Utility] Smart conversion complete.');
     return pdf.output('blob');
   } catch (error) {
