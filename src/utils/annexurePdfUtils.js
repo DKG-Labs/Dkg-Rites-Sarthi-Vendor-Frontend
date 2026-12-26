@@ -204,7 +204,7 @@ const addElementToPdf = async (element, pdf, options) => {
 export const resolveIeName = (call = {}) => String(call.ie_name || call.ieName || call.assignedIeName
   || call.assigned_ie_name || call.assignedToUserName || '').trim();
 
-// Every page: "This is System Generated Report" bottom-left, IE name bottom-right
+// Every page: "This report is SARTHI System Generated Report" bottom-left, IE name bottom-right
 const stampFooter = (pdf, ieName = '') => {
   pdf.setFont('helvetica', 'italic');
   pdf.setFontSize(8);
@@ -213,7 +213,7 @@ const stampFooter = (pdf, ieName = '') => {
     pdf.setPage(p);
     const w = pdf.internal.pageSize.getWidth();
     const y = pdf.internal.pageSize.getHeight() - 4;
-    pdf.text('This is System Generated Report', 8, y);
+    pdf.text('This report is SARTHI System Generated Report', 8, y);
     if (ieName) pdf.text(ieName, w - 8, y, { align: 'right' });
   }
 };
