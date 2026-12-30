@@ -192,13 +192,15 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                     setView('review');
                     setStatus('idle');
                 } else {
-                    const serverMsg = res?.message || data?.message;
-                    const friendlyMsg = serverMsg
-                        ? `IBS Info: ${serverMsg}`
-                        : `No IBS Case Number was found for PO ${ibsPayload.PO_NO}. Please ensure this Purchase Order is registered in RITES IBS portal.`;
-                    throw new Error(friendlyMsg);
+                    setErrorMsg(data?.message || 'Case Number not found for the specified PO details.');
+                    setStatus('error');
                 }
                 return;
+            }
+
+            let immsToken = sessionStorage.getItem('imms_token');
+            if (!immsToken) {
+                immsToken = await poAssignedService.authenticateIMMS();
             }
 
             if (syncType === 'POMA DATA') {
@@ -622,71 +624,71 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                         )}
                     </div>
                 ) : (
-                <div style={styles.formGrid}>
-                    <div style={styles.formGroup}>
-                        <label style={styles.label}>Railway Code (Rly)</label>
-                        {/* Shared dropdown: search box appears automatically for this long list (code or short name) */}
-                        <div ref={dropdownRef}>
-                            <SelectMenu
-                                name="rly"
-                                value={formData.rly}
-                                onChange={handleInputChange}
-                                onOpenChange={setIsDropdownOpen}
-                                disabled={railwayLoading}
-                                ariaLabel="Railway code"
-                                placeholder={railwayLoading ? 'Loading railways…' : (railways.length === 0 ? 'No railways found' : 'Select railway')}
-                                options={railways.map(r => ({ value: r.rlyCd, label: `${r.rlyCd} - ${r.rlyShortName}` }))}
-                            />
-                        </div>
-                    </div>
-
-                    <div style={styles.formGroup}>
-                        <label style={styles.label}>PO Number</label>
-                        <input name="poNo" value={formData.poNo} onChange={handleInputChange} placeholder="e.g. 63245440201377" style={styles.input} required />
-                    </div>
-
-                    {syncType === 'PO DATA' && (
+                    <div style={styles.formGrid}>
                         <div style={styles.formGroup}>
-                            <label style={styles.label}>PO Date</label>
-                            <input name="poDate" type="date" value={formData.poDate} onChange={handleInputChange} style={styles.input} required />
+                            <label style={styles.label}>Railway Code (Rly)</label>
+                            {/* Shared dropdown: search box appears automatically for this long list (code or short name) */}
+                            <div ref={dropdownRef}>
+                                <SelectMenu
+                                    name="rly"
+                                    value={formData.rly}
+                                    onChange={handleInputChange}
+                                    onOpenChange={setIsDropdownOpen}
+                                    disabled={railwayLoading}
+                                    ariaLabel="Railway code"
+                                    placeholder={railwayLoading ? 'Loading railways…' : (railways.length === 0 ? 'No railways found' : 'Select railway')}
+                                    options={railways.map(r => ({ value: r.rlyCd, label: `${r.rlyCd} - ${r.rlyShortName}` }))}
+                                />
+                            </div>
                         </div>
-                    )}
 
-                    {syncType === 'POMA DATA' && (
-                        <>
-                            <div style={styles.formGroup}>
-                                <label style={styles.label}>MA Number</label>
-                                <input name="maNo" value={formData.maNo} onChange={handleInputChange} placeholder="e.g. 006384" style={styles.input} required />
-                            </div>
-                            <div style={styles.formGroup}>
-                                <label style={styles.label}>MA Date</label>
-                                <input name="maDate" type="date" value={formData.maDate} onChange={handleInputChange} style={styles.input} required />
-                            </div>
-                        </>
-                    )}
+                        <div style={styles.formGroup}>
+                            <label style={styles.label}>PO Number</label>
+                            <input name="poNo" value={formData.poNo} onChange={handleInputChange} placeholder="e.g. 63245440201377" style={styles.input} required />
+                        </div>
 
-                    <div style={{
-                        ...styles.formGroup,
-                        ...(syncType === 'POMA DATA' ? { gridColumn: 'span 2' } : {})
-                    }}>
-                        <label style={styles.label}>Vendor Code</label>
-                        <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                            <input value={formData.vcode} readOnly style={{ ...styles.input, backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 500, paddingLeft: '32px' }} />
-                            <Lock size={14} strokeWidth={1.5} aria-hidden="true" style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
+                        {syncType === 'PO DATA' && (
+                            <div style={styles.formGroup}>
+                                <label style={styles.label}>PO Date</label>
+                                <input name="poDate" type="date" value={formData.poDate} onChange={handleInputChange} style={styles.input} required />
+                            </div>
+                        )}
+
+                        {syncType === 'POMA DATA' && (
+                            <>
+                                <div style={styles.formGroup}>
+                                    <label style={styles.label}>MA Number</label>
+                                    <input name="maNo" value={formData.maNo} onChange={handleInputChange} placeholder="e.g. 006384" style={styles.input} required />
+                                </div>
+                                <div style={styles.formGroup}>
+                                    <label style={styles.label}>MA Date</label>
+                                    <input name="maDate" type="date" value={formData.maDate} onChange={handleInputChange} style={styles.input} required />
+                                </div>
+                            </>
+                        )}
+
+                        <div style={{
+                            ...styles.formGroup,
+                            ...(syncType === 'POMA DATA' ? { gridColumn: 'span 2' } : {})
+                        }}>
+                            <label style={styles.label}>Vendor Code</label>
+                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                                <input value={formData.vcode} readOnly style={{ ...styles.input, backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 500, paddingLeft: '32px' }} />
+                                <Lock size={14} strokeWidth={1.5} aria-hidden="true" style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
+                            </div>
                         </div>
                     </div>
+                )}
+                {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
+                <div style={styles.footer}>
+                    <button type="button" onClick={onClose} style={styles.cancelBtn}>Cancel</button>
+                    <button type="submit" disabled={loading || (syncType === 'IBS_CASE_NO' && !selectedPoId)} style={styles.syncBtn}>
+                        {loading ? 'Fetching Details...' : (syncType === 'IBS_CASE_NO' ? 'Fetch IBS Case Number' : `Fetch ${syncType === 'POMA DATA' ? 'MA' : 'PO'} Details`)}
+                    </button>
                 </div>
-            )}
-            {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
-            <div style={styles.footer}>
-                <button type="button" onClick={onClose} style={styles.cancelBtn}>Cancel</button>
-                <button type="submit" disabled={loading || (syncType === 'IBS_CASE_NO' && !selectedPoId)} style={styles.syncBtn}>
-                    {loading ? 'Fetching Details...' : (syncType === 'IBS_CASE_NO' ? 'Fetch IBS Case Number' : `Fetch ${syncType === 'POMA DATA' ? 'MA' : 'PO'} Details`)}
-                </button>
-            </div>
-        </form>
-    );
-};
+            </form>
+        );
+    };
 
     const renderReviewView = () => {
         if (syncType === 'IBS_CASE_NO' && ibsResult) {
@@ -746,26 +748,20 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             <span style={styles.reviewGridLabel}>Railway Code</span>
                             <span style={styles.reviewGridValue}>{ibsResult.RLY_CD || formData.rly}</span>
                         </div>
-                        {ibsResult.UPDATED_DT && (
-                            <div style={{ ...styles.reviewGridItem, gridColumn: 'span 2' }}>
-                                <span style={styles.reviewGridLabel}>Updated Date</span>
-                                <span style={styles.reviewGridValue}>{ibsResult.UPDATED_DT}</span>
-                            </div>
-                        )}
                     </div>
 
-                    <div style={styles.successBanner}>
-                        ✨ <strong>Case Number Found:</strong> IBS Case Number retrieved successfully from RITES IBS portal.
-                    </div>
+                    {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
 
                     <div style={styles.footer}>
                         <button type="button" className="spo-btn-2" onClick={resetModal} style={styles.cancelBtn}>Back</button>
                         <button
                             onClick={handleSave}
+                            type="button"
                             disabled={loading}
+                            className="spo-btn-1"
                             style={styles.syncBtn}
                         >
-                            {loading ? 'Saving...' : 'Save Case Number to PO'}
+                            {loading ? 'Saving…' : 'Save case number to PO'}
                         </button>
                     </div>
                 </div>
@@ -827,24 +823,16 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
                 {isMismatch ? (
                     <div style={styles.errorBanner}>
-                        🚫 <strong>Access Denied:</strong> This {syncType === 'POMA DATA' ? 'MA' : 'PO'} is categorized as "{currentCat}".
-                        Since you are in the <strong>{dashboardRole} Dashboard</strong>,
-                        you cannot sync this data.
+                        <strong>Category mismatch:</strong> This PO belongs to "{currentCat}". You cannot save it under {dashboardRole}.
                     </div>
                 ) : isNullRequest ? (
-                    <div style={{ ...styles.formGroup, marginBottom: '18px' }}>
-                        <label style={styles.label}>Select Item Category</label>
+                    <div style={styles.warningBanner}>
+                        <label style={{ ...styles.label, color: '#92400e', marginBottom: '4px', display: 'block' }}>Select Mandatory Category:</label>
                         <SelectMenu
                             value={manualCategory}
                             onChange={(e) => setManualCategory(e.target.value)}
-                            style={{
-                                ...styles.input,
-                                height: '42px',
-                                borderColor: !manualCategory ? '#ef4444' : '#cbd5e1',
-                                cursor: 'pointer',
-                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                fontWeight: '600'
-                            }}
+                            style={{ borderColor: !manualCategory ? '#ef4444' : undefined }}
+                            ariaLabel="Category"
                             required
                         >
                             <option value="" disabled>Select category</option>
@@ -1199,7 +1187,7 @@ const styles = {
     },
     reviewGridValue: {
         fontSize: '14px',
-        fontWeight: 500,
+        fontWeight: '600',
         color: '#0f172a'
     },
     errorBanner: {
@@ -1213,6 +1201,13 @@ const styles = {
         alignItems: 'flex-start',
         fontSize: '13px',
         lineHeight: '1.4',
+        marginBottom: '16px'
+    },
+    warningBanner: {
+        backgroundColor: '#fffbeb',
+        border: '1px solid #fde68a',
+        padding: '14px 16px',
+        borderRadius: '12px',
         marginBottom: '16px'
     },
     successBanner: {
@@ -1278,4 +1273,3 @@ const styles = {
 };
 
 export default SyncPOModal;
-
