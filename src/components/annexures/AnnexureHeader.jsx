@@ -1,6 +1,28 @@
 import React from 'react';
 import './AnnexureHeader.css';
 
+// Product line in the header: ELASTIC RAIL CLIP MK-III / MK-V / ERC-J from the call when known, else the combined default
+const GENERIC_ERC_PRODUCT = 'ELASTIC RAIL CLIP MK-III/MK-V';
+const ercTypeOfCall = (call) => {
+  if (!call) return '';
+  const text = [call.erc_type, call.ercType, call.type_of_erc, call.typeOfErc, call.product_type, call.productType, call.item_description, call.itemDescription]
+    .filter(Boolean).join(' ').toUpperCase();
+  // Same names as the ITP's ERC_DRAWING keys: MK-III, MK-V, ERC-J (J type)
+  const found = [
+    /MK\s*-?\s*(III|3)(?![A-Z0-9])/.test(text) && 'MK-III',
+    /MK\s*-?\s*(V|5)(?![A-Z0-9])/.test(text) && 'MK-V',
+    /(ERC\s*-?\s*J|(^|[^A-Z])J\s*-?\s*TYPE)(?![A-Z0-9])/.test(text) && 'ERC-J',
+  ].filter(Boolean);
+  return found.length === 1 ? found[0] : '';
+};
+const headerProductName = (productName, call) => {
+  const bare = ercTypeOfCall({ product_type: productName });
+  if (bare && /^\s*(ERC\s*-?\s*)?(MK\s*-?\s*(III|V|3|5)|J\s*-?\s*TYPE|J)\s*$/i.test(productName || '')) return `ELASTIC RAIL CLIP ${bare}`;
+  if (productName && productName !== GENERIC_ERC_PRODUCT) return productName;
+  const type = ercTypeOfCall(call);
+  return type ? `ELASTIC RAIL CLIP ${type}` : (productName || call?.product_type || GENERIC_ERC_PRODUCT);
+};
+
 /**
  * AnnexureHeader - Compact header component matching reference image
  * Displays RITES logo, company info, and document details in a table format
@@ -60,7 +82,7 @@ const AnnexureHeader = ({
  
              <td className="header-center-cell">
                <div className="header-title">INSPECTION & TEST PLAN</div>
-               <div className="header-product">{productName || selectedCall?.product_type || 'ELASTIC RAIL CLIP MK-III/MK-V'}</div>
+               <div className="header-product">{headerProductName(productName, selectedCall)}</div>
                
                {/* New Highlighted Info Box (Yellow part from requirement) */}
                {extraInfo && (

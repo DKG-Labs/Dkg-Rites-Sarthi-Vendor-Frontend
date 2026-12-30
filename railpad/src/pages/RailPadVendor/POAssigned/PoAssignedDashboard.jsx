@@ -3,6 +3,9 @@ import RaiseRailPadCallWrapper from './RaiseRailPadCallWrapper';
 import poAssignedService from '../../../services/poAssignedService';
 import inspectionCallService from '../../../services/inspectionCallService';
 import SyncPOButton from '../../../components/common/SyncPOButton';
+import { Search, AlertTriangle, FileSearch, ChevronRight, ArrowLeft, ExternalLink, FileText } from 'lucide-react';
+import './PoAssignedDashboard.css';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 // ─── Date & SR Formatter Helpers ─────────────────────────────────────────────
 const parseDateToDateObject = (dateStr) => {
@@ -88,9 +91,8 @@ const StatusBadge = ({ status }) => {
     return (
         <span style={{
             background: s.bg, color: s.color,
-            border: `1px solid ${s.border}`,
-            padding: '3px 10px', borderRadius: 20,
-            fontSize: 11, fontWeight: 700, whiteSpace: 'nowrap'
+            padding: '2px 10px', borderRadius: 999,
+            fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap'
         }}>
             {status}
         </span>
@@ -159,18 +161,18 @@ const checkDpDateStatus = (item) => {
     let dpDisplay = '—';
     if (hasDp && hasExtDp) {
         dpDisplay = (
-            <div style={{ fontSize: 11, lineHeight: 1.3 }}>
+            <div style={{ fontSize: 12, lineHeight: 1.4, fontVariantNumeric: 'tabular-nums' }}>
                 <span style={{ color: '#475569', display: 'block' }}>DP: {formattedDp}</span>
-                <span style={{ color: '#0284c7', fontWeight: 700, display: 'block' }}>Ext: {formattedExtDp}</span>
+                <span style={{ color: '#0f172a', fontWeight: 500, display: 'block' }}>Ext: {formattedExtDp}</span>
             </div>
         );
     } else if (hasExtDp) {
         dpDisplay = (
-            <span style={{ color: '#0284c7', fontWeight: 700, fontSize: 11 }}>Ext: {formattedExtDp}</span>
+            <span style={{ color: '#0f172a', fontWeight: 500, fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>Ext: {formattedExtDp}</span>
         );
     } else if (hasDp) {
         dpDisplay = (
-            <span style={{ color: '#334155', fontWeight: 600, fontSize: 11 }}>{formattedDp}</span>
+            <span style={{ color: '#334155', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>{formattedDp}</span>
         );
     }
 
@@ -209,37 +211,36 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
 
     let hoverMessage = '';
     if (isPaymentFullyBlocked) {
-        hoverMessage = '⚠️ 5 Process calls are already pending and Final calls are blocked due to pending cancellation / rejection charges. Please clear payment in the Payment Details Updating Module.';
+        hoverMessage = '5 Process calls are already pending and Final calls are blocked due to pending cancellation / rejection charges. Please clear payment in the Payment Details Updating Module.';
     } else if (hasActiveProcessCall && hasActiveFinalCall) {
-        hoverMessage = `⚠️ 5 Process calls and a Final call are already pending for PO SR No. (${srKey}). Please wait for the current calls to proceed.`;
+        hoverMessage = `5 Process calls and a Final call are already pending for PO SR No. (${srKey}). Please wait for the current calls to proceed.`;
     } else if (hasActiveProcessCall) {
-        hoverMessage = `⚠️ 5 Process calls (RPP) are already pending for PO SR No. (${srKey}). You may still raise a Final call (RPF).`;
+        hoverMessage = `5 Process calls (RPP) are already pending for PO SR No. (${srKey}). You may still raise a Final call (RPF).`;
     } else if (hasActiveFinalCall) {
-        hoverMessage = `⚠️ A Final call (RPF) is already active for PO SR No. (${srKey}). You may still raise a Process call (RPP).`;
+        hoverMessage = `A Final call (RPF) is already active for PO SR No. (${srKey}). You may still raise a Process call (RPP).`;
     } else if (effectiveCaseNoMissing) {
-        hoverMessage = '⚠️ Case Number is not present or N/A for this Purchase Order. Inspection call cannot be raised without a valid Case Number. Please contact RITES Administrator to update the Case No.';
+        hoverMessage = 'Case Number is not present or N/A for this Purchase Order. Inspection call cannot be raised without a valid Case Number. Please contact RITES Administrator to update the Case No.';
     } else if (isAllDispatched) {
         hoverMessage = 'All ordered items under this PO Serial Number have already been dispatched / accepted.';
     } else if (isDpDisabled) {
-        hoverMessage = `⚠️ ${dpInfo.reason || 'DP Date Cutoff Expired. Inspection calls can only be raised up to 5 days before DP Date.'}`;
+        hoverMessage = `${dpInfo.reason || 'DP Date Cutoff Expired. Inspection calls can only be raised up to 5 days before DP Date.'}`;
     } else if (isPlantBlocked) {
-        hoverMessage = '⚠️ Final calls (RPF) are blocked due to pending cancellation / rejection charges. You may still raise a Process call (RPP).';
+        hoverMessage = 'Final calls (RPF) are blocked due to pending cancellation / rejection charges. You may still raise a Process call (RPP).';
     }
 
     return (
         <>
             <tr style={{
-                borderBottom: isLast ? 'none' : '1px solid #f0f9fa',
-                background: '#fff',
-                transition: 'background 0.15s'
-            }}>
+                borderBottom: isLast ? 'none' : '1px solid #f1f5f9',
+                background: '#fff'
+            }} className="poa-sr-row">
                 {/* SR No. */}
                 <td style={{ padding: '10px 12px', width: 65 }}>
                     <div style={{
-                        minWidth: 32, height: 28, borderRadius: 14,
-                        background: '#f0f9fa', border: '1.5px solid #a7d8dc',
+                        minWidth: 28, height: 24, borderRadius: 6,
+                        background: '#f1f5f9',
                         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-                        fontWeight: 800, fontSize: 11, color: '#21808d', padding: '0 6px'
+                        fontWeight: 500, fontSize: 12, color: '#475569', padding: '0 6px', fontVariantNumeric: 'tabular-nums'
                     }}>{getSrDisplay(item, idx)}</div>
                 </td>
                 <td style={{ padding: '10px 12px', maxWidth: 260 }}>
@@ -249,35 +250,33 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                 </td>
                 {/* Consignee */}
                 <td style={{ padding: '10px 12px' }}>
-                    <div style={{ fontSize: 11, color: '#475569', fontWeight: 600 }}>
+                    <div style={{ fontSize: 12, color: '#475569' }}>
                         {item.conigness || item.consignee || '—'}
                     </div>
                 </td>
                 {/* Ordered */}
                 <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                    <span style={{ fontWeight: 700, fontSize: 13, color: '#0f172a' }}>
+                    <span style={{ fontWeight: 500, fontSize: 13, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
                         {(item.orderedQty || item.ordered || 0).toLocaleString()}
                     </span>
                 </td>
                 {/* Offered */}
                 <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                    <span style={{ fontWeight: 600, fontSize: 12, color: '#7c3aed' }}>
+                    <span style={{ fontSize: 13, color: '#334155', fontVariantNumeric: 'tabular-nums' }}>
                         {(item.offeredTillNow || 0).toLocaleString()}
                     </span>
                 </td>
                 {/* Accepted */}
                 <td style={{ padding: '10px 12px', textAlign: 'center' }}>
-                    <span style={{ fontWeight: 600, fontSize: 12, color: '#16a34a' }}>
+                    <span style={{ fontWeight: 500, fontSize: 13, color: '#15803d', fontVariantNumeric: 'tabular-nums' }}>
                         {(item.acceptedTillNow || 0).toLocaleString()}
                     </span>
                 </td>
                 {/* Due */}
                 <td style={{ padding: '10px 12px', textAlign: 'center' }}>
                     <span style={{
-                        fontWeight: 800, fontSize: 13,
-                        color: dueColor,
-                        background: item.due === 0 ? '#f0fdf4' : '#fefce8',
-                        padding: '2px 8px', borderRadius: 6
+                        fontWeight: 500, fontSize: 13, fontVariantNumeric: 'tabular-nums',
+                        color: dueColor
                     }}>
                         {(item.due || 0).toLocaleString()}
                     </span>
@@ -299,9 +298,9 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                             if (isPaymentFullyBlocked) {
                                 onNotify?.(hoverMessage, 'error');
                             } else if (effectiveCaseNoMissing) {
-                                onNotify?.(`⚠️ Case Number is not available or N/A for PO No. ${poNo || ''}. Please contact RITES Administrator to update the Case Number.`, 'error');
+                                onNotify?.(`Case Number is not available or N/A for PO No. ${poNo || ''}. Please contact RITES Administrator to update the Case Number.`, 'error');
                             } else if (isDpDisabled) {
-                                onNotify?.(`⚠️ ${dpInfo.reason || 'Cutoff date expired. Inspection calls must be raised at least 5 days before DP Date.'}`, 'error');
+                                onNotify?.(`${dpInfo.reason || 'Cutoff date expired. Inspection calls must be raised at least 5 days before DP Date.'}`, 'error');
                             }
                         }}
                     >
@@ -316,39 +315,38 @@ const SrItemRow = ({ item, poNo, isLast, onSubmitInspectionCall, idx = 0, plantI
                             }}
                             disabled={isDisabled}
                             title={hoverMessage}
+                            className="poa-raise-btn"
                             style={{
-                                padding: '6px 13px', borderRadius: 20, fontSize: 11,
-                                fontWeight: 700, border: 'none',
+                                minHeight: 32, padding: '0 12px', borderRadius: 8, fontSize: 13,
+                                fontWeight: 500, border: isDisabled ? '1px solid #e2e8f0' : 'none',
                                 cursor: isDisabled ? 'not-allowed' : 'pointer',
-                                background: isDisabled ? '#94a3b8' : 'linear-gradient(135deg, #21808d, #0d3b3f)',
-                                color: '#fff',
-                                opacity: isDisabled ? 0.6 : 1,
+                                background: isDisabled ? '#f1f5f9' : '#2563eb',
+                                color: isDisabled ? '#94a3b8' : '#fff',
                                 pointerEvents: isDisabled ? 'none' : 'auto',
-                                transition: 'all 0.2s', whiteSpace: 'nowrap',
-                                boxShadow: isDisabled ? 'none' : '0 2px 8px rgba(33,128,141,0.3)'
+                                whiteSpace: 'nowrap'
                             }}
                         >
-                            {isAllDispatched ? 'All Dispatched' : isPaymentFullyBlocked ? 'Raise Call (Blocked)' : (hasActiveProcessCall && hasActiveFinalCall) ? 'All Calls In Progress' : effectiveCaseNoMissing ? 'Raise Call (Disabled)' : isDpDisabled ? 'Cutoff Expired' : 'Raise Inspection Call'}
+                            {isAllDispatched ? 'All dispatched' : isPaymentFullyBlocked ? 'Raise call (blocked)' : (hasActiveProcessCall && hasActiveFinalCall) ? 'Calls in progress' : effectiveCaseNoMissing ? 'Raise call (disabled)' : isDpDisabled ? 'Cutoff expired' : 'Raise call'}
                         </button>
                     </div>
                     {isPlantBlocked && !isPaymentFullyBlocked && !isDisabled && (
-                        <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
-                            ⚠️ Final blocked – payment pending
+                        <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                            Final blocked, payment pending
                         </div>
                     )}
                     {(hasActiveProcessCall || hasActiveFinalCall) && !isAllDispatched && !isPaymentFullyBlocked && (
-                        <div style={{ fontSize: 9.5, color: '#d97706', marginTop: 3, fontWeight: 700 }}>
-                            {hasActiveProcessCall && hasActiveFinalCall ? '⚠️ Both Calls In Progress' : hasActiveProcessCall ? '⚠️ Process Call In Progress' : '⚠️ Final Call In Progress'}
+                        <div style={{ fontSize: 12, color: '#b45309', marginTop: 4 }}>
+                            {hasActiveProcessCall && hasActiveFinalCall ? 'Both calls in progress' : hasActiveProcessCall ? 'Process call in progress' : 'Final call in progress'}
                         </div>
                     )}
                     {effectiveCaseNoMissing && !isAllDispatched && !(hasActiveProcessCall || hasActiveFinalCall) && !isPaymentFullyBlocked && (
-                        <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
-                            ⚠️ Case No. Missing
+                        <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                            Case no. missing
                         </div>
                     )}
                     {isDpDisabled && !isAllDispatched && !effectiveCaseNoMissing && !(hasActiveProcessCall || hasActiveFinalCall) && !isPaymentFullyBlocked && (
-                        <div style={{ fontSize: 9.5, color: '#dc2626', marginTop: 3, fontWeight: 700 }}>
-                            ⚠️ DP Cutoff Expired
+                        <div style={{ fontSize: 12, color: '#b91c1c', marginTop: 4 }}>
+                            DP cutoff expired
                         </div>
                     )}
                 </td>
@@ -414,22 +412,20 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                 style={{
                     borderBottom: (!expanded && !isLast) ? '1px solid #f1f5f9' : 'none',
                     cursor: 'pointer',
-                    background: expanded ? '#f0f9fa' : (index % 2 === 0 ? '#fff' : '#fafcff'),
-                    transition: 'background 0.2s'
+                    background: expanded ? '#f8fafc' : '#fff'
                 }}
+                className="poa-po-row"
+                aria-expanded={expanded}
             >
                 {/* Expand toggle */}
                 <td style={{ padding: '16px 14px', width: 44, verticalAlign: 'top' }}>
                     <div style={{
                         width: 28, height: 28, borderRadius: 8,
-                        background: expanded ? '#21808d' : '#f1f5f9',
-                        border: expanded ? 'none' : '1.5px solid #cbd5e1',
+                        background: expanded ? '#eff6ff' : 'transparent',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        color: expanded ? '#fff' : '#475569',
-                        fontSize: 14, fontWeight: 800, transition: 'all 0.2s',
-                        flexShrink: 0
-                    }}>
-                        {expanded ? '−' : '+'}
+                        color: expanded ? '#2563eb' : '#64748b', flexShrink: 0
+                    }} aria-hidden="true">
+                        <ChevronRight size={16} strokeWidth={1.5} className={`poa-chev${expanded ? ' is-open' : ''}`} />
                     </div>
                 </td>
                 {/* PO No. & Date */}
@@ -442,52 +438,47 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                             }
                         }}
                         style={{
-                            fontWeight: 800,
-                            color: po.pdfPath ? '#21808d' : '#0f172a',
-                            fontSize: 13,
+                            fontWeight: 600,
+                            color: po.pdfPath ? '#2563eb' : '#1e293b',
+                            fontSize: 14,
                             textDecoration: po.pdfPath ? 'underline' : 'none',
+                            textUnderlineOffset: 3,
                             cursor: po.pdfPath ? 'pointer' : 'default'
                         }}
                     >
                         {po.poNoWithPrefix || po.poNo}
                     </div>
-                    <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                        Dated: {formatDateDDMMYYYY(po.poDate)}
+                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
+                        Dated {formatDateDDMMYYYY(po.poDate)}
                     </div>
                 </td>
                 {/* Case No. */}
                 <td style={{ padding: '16px 8px', verticalAlign: 'top' }}>
-                    <div style={{ fontSize: 12, color: isCaseNoMissing ? '#dc2626' : '#334155', fontWeight: 700 }}>
+                    <div style={{ fontSize: 13, color: isCaseNoMissing ? '#dc2626' : '#334155', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
                         {caseNoValue || 'N/A'}
                     </div>
                 </td>
                 {/* PO Quantity */}
                 <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
-                    <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
-                        {(totalPoQty || 0).toLocaleString()}
-                    </div>
-                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
+                    <div style={qtyStyle('#1e293b')}>{(totalPoQty || 0).toLocaleString()}</div>
+                    <div style={unitStyle}>{po.unit || po.uom || 'Nos.'}</div>
                 </td>
-                {/* Final Quantity Accepted Till Now */}
+                {/* Final Quantity Accepted Till Now — the one figure in colour (progress) */}
                 <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
-                    <div style={{ fontWeight: 700, color: '#16a34a', fontSize: 13 }}>
-                        {(acceptedQty || 0).toLocaleString()}
-                    </div>
-                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
+                    <div style={qtyStyle('#15803d')}>{(acceptedQty || 0).toLocaleString()}</div>
+                    <div style={unitStyle}>{po.unit || po.uom || 'Nos.'}</div>
                 </td>
-                {/* Quantity Remaining */}
+                {/* Quantity Remaining — normal work still to do, not an error */}
                 <td style={{ padding: '16px 8px', textAlign: 'center', verticalAlign: 'top' }}>
-                    <div style={{ fontWeight: 700, color: '#c2410c', fontSize: 13 }}>
-                        {(remainingQty || 0).toLocaleString()}
-                    </div>
-                    <div style={{ fontSize: 10, color: '#94a3b8', marginTop: 2 }}>{po.unit || po.uom || 'Nos.'}</div>
+                    <div style={qtyStyle('#1e293b')}>{(remainingQty || 0).toLocaleString()}</div>
+                    <div style={unitStyle}>{po.unit || po.uom || 'Nos.'}</div>
                 </td>
                 {/* Total Value */}
-                <td style={{ padding: '16px 8px', textAlign: 'right', verticalAlign: 'top' }}>
-                    <div style={{ fontWeight: 700, color: '#0f172a', fontSize: 13 }}>
+                <td style={{ padding: '16px 12px', textAlign: 'right', verticalAlign: 'top' }}>
+                    <div style={qtyStyle('#1e293b')}>
                         ₹{((po.totalValue || 0) / 100000).toFixed(2)}L
                     </div>
-                    <div style={{ fontSize: 10, color: '#94a3b8' }}>
+                    <div style={unitStyle}>
                         {items.length} SR Item{items.length > 1 ? 's' : ''}
                     </div>
                 </td>
@@ -499,27 +490,23 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                 <tr style={{ borderBottom: isLast ? 'none' : '1px solid #e2e8f0' }}>
                     <td colSpan={7} style={{ padding: 0 }}>
                         <div style={{
-                            margin: '0 0 12px 44px',
-                            border: '1.5px solid #a7d8dc',
-                            borderRadius: '0 0 12px 12px',
+                            margin: '0 12px 12px 44px',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: 8,
                             overflow: 'hidden',
-                            background: '#fff',
-                            boxShadow: '0 4px 16px rgba(33,128,141,0.1)'
+                            background: '#fff'
                         }}>
                             {/* Sub-table header */}
                             <div style={{
-                                background: 'linear-gradient(135deg, #0d3b3f, #21808d)',
+                                background: '#f8fafc', borderBottom: '1px solid #e2e8f0',
                                 padding: '10px 12px',
-                                display: 'flex', alignItems: 'center', gap: 10
+                                display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap'
                             }}>
-                                <span style={{ color: '#fff', fontWeight: 700, fontSize: 12 }}>
-                                    PO Sr. No. Items — {po.poNoWithPrefix || po.poNo}
+                                <span style={{ color: '#0f172a', fontWeight: 600, fontSize: 13 }}>
+                                    Sr. items of {po.poNoWithPrefix || po.poNo}
                                 </span>
-                                <span style={{
-                                    background: 'rgba(255,255,255,0.2)', color: '#fff',
-                                    padding: '2px 8px', borderRadius: 10, fontSize: 10, fontWeight: 700
-                                }}>
-                                    {items.length} items
+                                <span style={{ color: '#64748b', fontSize: 12, fontVariantNumeric: 'tabular-nums' }}>
+                                    {items.length} item{items.length === 1 ? '' : 's'}
                                 </span>
                             </div>
 
@@ -527,15 +514,15 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
                             <div style={{ overflowX: 'auto' }}>
                                 <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 850 }}>
                                     <thead>
-                                        <tr style={{ background: '#fdf8e6' }}>
-                                            <th style={thStyle}>SR.</th>
-                                            <th style={thStyle}>Description of Stores</th>
+                                        <tr style={{ background: '#fff' }}>
+                                            <th style={thStyle}>Sr.</th>
+                                            <th style={thStyle}>Description of stores</th>
                                             <th style={thStyle}>Consignee</th>
-                                            <th style={{ ...thStyle, textAlign: 'center' }}>Qty on Order</th>
-                                            <th style={{ ...thStyle, textAlign: 'center', color: '#7c3aed' }}>Offered Till Now</th>
-                                            <th style={{ ...thStyle, textAlign: 'center', color: '#16a34a' }}>Final Quantity Accepted Till Now</th>
-                                            <th style={{ ...thStyle, textAlign: 'center' }}>Quantity Remaining</th>
-                                            <th style={{ ...thStyle, textAlign: 'center', color: '#0369a1' }}>DP Date / Ext DP Date</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>Qty on order</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>Offered till now</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>Accepted till now</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>Remaining</th>
+                                            <th style={{ ...thStyle, textAlign: 'center' }}>DP / ext. DP date</th>
                                             <th style={{ ...thStyle, textAlign: 'center' }}>Action</th>
                                         </tr>
                                     </thead>
@@ -569,11 +556,15 @@ const PoRow = ({ po, index, isLast, onSubmitInspectionCall, plantId, vendorCode,
     );
 };
 
+// Quantities: one size and weight, tabular digits so columns line up; units muted beneath
+const qtyStyle = (color) => ({ fontWeight: 600, color, fontSize: 14, fontVariantNumeric: 'tabular-nums' });
+const unitStyle = { fontSize: 12, color: '#94a3b8', marginTop: 2 };
+
+// Sentence-case header labels on a quiet surface (FRONTEND_DESIGN_RULES §1.3)
 const thStyle = {
     padding: '10px 12px',
-    fontSize: 10, fontWeight: 700,
-    color: '#64748b', textTransform: 'uppercase',
-    letterSpacing: '0.05em',
+    fontSize: 12, fontWeight: 500,
+    color: '#64748b',
     borderBottom: '1px solid #e2e8f0',
     whiteSpace: 'nowrap'
 };
@@ -712,7 +703,7 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
 
             const isProcess = payload?.callType === 'PROCESS' || String(callNo).startsWith('RPP');
             const callTypeLabel = isProcess ? 'Process' : 'Final';
-            showNotification(`✅ ${callTypeLabel} Inspection Call Raised Successfully! Call No: ${callNo}`, 'success');
+            showNotification(`${callTypeLabel} inspection call raised · Call no. ${callNo}`, 'success');
 
             // Silent re-fetches after submit so backend DB update reflects without blanking the table
             fetchPoData(true);
@@ -736,20 +727,21 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                             display: 'flex',
                             alignItems: 'center',
                             gap: 8,
-                            padding: '8px 16px',
-                            backgroundColor: '#f1f5f9',
-                            color: '#334155',
-                            border: '1px solid #cbd5e1',
-                            borderRadius: 6,
+                            minHeight: 40,
+                            padding: '0 16px',
+                            backgroundColor: '#fff',
+                            color: '#0f172a',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: 8,
                             cursor: 'pointer',
-                            fontWeight: 600,
-                            transition: 'all 0.2s',
-                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                            fontWeight: 500
                         }}
+                        type="button"
+                        className="poa-back-btn"
                     >
-                        ← Back to Dashboard
+                        <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back
                     </button>
-                    <span style={{ fontWeight: 700, color: '#0f172a', fontSize: 16 }}>PO Document Viewer</span>
+                    <span style={{ fontWeight: 600, color: '#0f172a', fontSize: 16 }}>PO document</span>
                 </div>
                 {viewingPdfUrl.includes('ireps.gov.in') ? (
                     <div style={{
@@ -759,39 +751,32 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                         alignItems: 'center',
                         justifyContent: 'center',
                         padding: '40px 24px',
-                        background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                        background: '#fff',
                         border: '1px solid #e2e8f0',
                         borderRadius: 12,
-                        boxShadow: '0 4px 15px rgba(0, 0, 0, 0.05)',
                         textAlign: 'center',
                         margin: '20px auto',
                         maxWidth: '650px',
                         width: '100%'
                     }}>
                         <div style={{
-                            width: '64px',
-                            height: '64px',
+                            width: '48px',
+                            height: '48px',
                             borderRadius: '50%',
-                            backgroundColor: '#eff6ff',
+                            backgroundColor: '#f1f5f9',
+                            color: '#64748b',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            marginBottom: '20px',
-                            boxShadow: '0 4px 10px rgba(59, 130, 246, 0.15)'
+                            marginBottom: '16px'
                         }}>
-                            <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2563eb" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                                <polyline points="10 9 9 9 8 9"></polyline>
-                            </svg>
+                            <FileText size={24} strokeWidth={1.5} aria-hidden="true" />
                         </div>
-                        <h3 style={{ fontSize: '1.4rem', fontWeight: '700', color: '#1e3a8a', marginBottom: '12px', fontFamily: 'inherit' }}>
-                            Indian Railways Portal (IREPS) Document
+                        <h3 style={{ fontSize: '16px', fontWeight: 600, color: '#0f172a', margin: '0 0 8px' }}>
+                            This PO is on IREPS
                         </h3>
-                        <p style={{ fontSize: '0.95rem', color: '#475569', maxWidth: '480px', lineHeight: '1.6', marginBottom: '24px', fontFamily: 'inherit' }}>
-                            Due to strict security protocols enforced by the Indian Railways portal (<code style={{ backgroundColor: '#e2e8f0', padding: '2px 6px', borderRadius: '4px', color: '#334155' }}>ireps.gov.in</code>), direct embedding is restricted. Please click the button below to view the official document.
+                        <p style={{ fontSize: '14px', color: '#475569', maxWidth: '480px', lineHeight: 1.6, margin: '0 0 20px' }}>
+                            The Indian Railways portal (ireps.gov.in) does not allow its documents to be shown inside other sites. Open it in a new tab to view the PO
                         </p>
                         <a
                             href={viewingPdfUrl}
@@ -800,34 +785,22 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                             style={{
                                 display: 'inline-flex',
                                 alignItems: 'center',
-                                gap: '10px',
-                                padding: '12px 28px',
-                                background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
+                                gap: '8px',
+                                minHeight: '40px',
+                                padding: '0 20px',
+                                background: '#2563eb',
                                 color: '#ffffff',
-                                fontSize: '1rem',
-                                fontWeight: '600',
+                                fontSize: '14px',
+                                fontWeight: 500,
                                 textDecoration: 'none',
                                 borderRadius: '8px',
-                                boxShadow: '0 4px 12px rgba(37, 99, 236, 0.25)',
-                                transition: 'all 0.2s',
                                 cursor: 'pointer',
                                 border: 'none'
                             }}
-                            onMouseEnter={(e) => {
-                                e.currentTarget.style.transform = 'translateY(-2px)';
-                                e.currentTarget.style.boxShadow = '0 6px 20px rgba(37, 99, 236, 0.35)';
-                            }}
-                            onMouseLeave={(e) => {
-                                e.currentTarget.style.transform = 'translateY(0)';
-                                e.currentTarget.style.boxShadow = '0 4px 12px rgba(37, 99, 236, 0.25)';
-                            }}
+                            className="poa-open-btn"
                         >
-                            <span>Open PO Document</span>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
-                                <polyline points="15 3 21 3 21 9"></polyline>
-                                <line x1="10" y1="14" x2="21" y2="3"></line>
-                            </svg>
+                            <span>Open PO document</span>
+                            <ExternalLink size={16} strokeWidth={1.5} aria-hidden="true" />
                         </a>
                     </div>
                 ) : (
@@ -859,36 +832,37 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
 
             {/* ── Toast Notification ── */}
             {notification && (
-                <div style={{
-                    position: 'fixed', top: 20, right: 20, zIndex: 9999,
-                    background: notification.type === 'success' ? '#10b981' : '#ef4444',
-                    color: '#fff', padding: '12px 24px', borderRadius: '8px',
-                    boxShadow: '0 4px 12px rgba(0,0,0,0.15)', fontWeight: 600, fontSize: '14px',
-                    display: 'flex', alignItems: 'center', gap: '8px',
-                    animation: 'pulse 0.3s ease-out' // Using existing pulse animation for simplicity
+                <div role="status" className="poa-toast" style={{
+                    position: 'fixed', top: 20, right: 20, zIndex: 9999, maxWidth: 'min(420px, calc(100vw - 40px))',
+                    background: notification.type === 'success' ? '#f0fdf4' : '#fef2f2',
+                    color: notification.type === 'success' ? '#166534' : '#991b1b',
+                    border: `1px solid ${notification.type === 'success' ? '#bbf7d0' : '#fecaca'}`,
+                    padding: '12px 16px', borderRadius: '10px',
+                    boxShadow: '0 10px 30px rgba(15,23,42,0.10)', fontWeight: 500, fontSize: '13px',
+                    display: 'flex', alignItems: 'center', gap: '8px'
                 }}>
                     {notification.message}
                 </div>
             )}
 
             {/* ── Page Header & Filter Bar Container ── */}
-            <div style={{
+            <div className="poa-head-card" style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+                marginBottom: '16px'
             }}>
                 {/* ── Page Header ── */}
-                <div style={{ marginBottom: 24 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 16 }}>
-                        <div>
-                            <h2 style={{ margin: '0 0 4px', color: '#0f172a', fontSize: 22, fontWeight: 800 }}>
+                <div style={{ marginBottom: 16 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+                        <div style={{ minWidth: 0, flex: '1 1 320px' }}>
+                            <h2 style={{ margin: '0 0 4px', color: '#1e293b', fontSize: 20, fontWeight: 600 }}>
                                 PO Assigned to Vendor
                             </h2>
                             <p style={{ margin: 0, color: '#64748b', fontSize: 13 }}>
-                                List of all active Rail Pad Purchase Orders. Expand PO to view item details and raise inspection calls.
+                                Active Rail Pad purchase orders. Expand a PO to see its items and raise inspection calls.
                             </p>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', marginLeft: 'auto' }}>
@@ -908,55 +882,57 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                     display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                     gap: 12, flexWrap: 'wrap'
                 }}>
-                    <div style={{ position: 'relative', flex: '0 0 300px' }}>
-                        <span style={{
-                            position: 'absolute', left: 12, top: '50%',
-                            transform: 'translateY(-50%)', color: '#94a3b8', fontSize: 14
-                        }}>🔍</span>
+                    <div style={{ position: 'relative', flex: '1 1 260px', maxWidth: 360 }}>
+                        <Search size={16} strokeWidth={1.5} aria-hidden="true" style={{
+                            position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: '#94a3b8'
+                        }} />
                         <input
-                            type="text"
-                            placeholder="Search PO No., Authority..."
+                            type="search"
+                            className="poa-input"
+                            aria-label="Search POs"
+                            placeholder="Search PO no. or authority"
                             value={search}
                             onChange={e => { setSearch(e.target.value); setPage(1); }}
                             style={{
-                                width: '100%', height: 38, padding: '0 12px 0 36px',
-                                border: '1.5px solid #e2e8f0', borderRadius: 8,
-                                fontSize: 13, color: '#0f172a', background: '#fff'
+                                width: '100%', height: 40, padding: '0 12px 0 36px', boxSizing: 'border-box',
+                                border: '1px solid #e2e8f0', borderRadius: 8,
+                                fontSize: 13, color: '#1e293b', background: '#fff'
                             }}
                         />
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12, color: '#64748b' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: '#64748b' }}>
                         <span>Show</span>
-                        <select
+                        <SelectMenu
+                            width="112px"
+                            className="poa-input"
                             value={perPage}
                             onChange={e => { setPerPage(Number(e.target.value)); setPage(1); }}
                             style={{
-                                height: 34, padding: '0 8px', border: '1.5px solid #e2e8f0',
-                                borderRadius: 8, fontSize: 12, color: '#0f172a', background: '#fff', cursor: 'pointer'
+                                height: 40, padding: '0 8px', border: '1px solid #e2e8f0',
+                                borderRadius: 8, fontSize: 13, color: '#1e293b', background: '#fff', cursor: 'pointer'
                             }}
                         >
                             {[5, 10, 20, 50].map(n => <option key={n} value={n}>{n} / page</option>)}
-                        </select>
-                    </div>
+                        </SelectMenu>
+                    </label>
                 </div>
             </div>
 
             {/* ── Plant Payment Block Alert Banner ── */}
             {isPlantBlocked && (
-                <div style={{
+                <div role="alert" style={{
                     background: '#fef2f2',
-                    border: '1.5px solid #f87171',
-                    borderRadius: '14px',
-                    padding: '16px 20px',
-                    marginBottom: '20px',
+                    border: '1px solid #fecaca',
+                    borderRadius: '12px',
+                    padding: '12px 16px',
+                    marginBottom: '16px',
                     display: 'flex',
-                    alignItems: 'center',
-                    gap: '14px',
-                    boxShadow: '0 2px 8px rgba(220, 38, 38, 0.08)'
+                    alignItems: 'flex-start',
+                    gap: '12px'
                 }}>
-                    <span style={{ fontSize: '26px' }}>⚠️</span>
+                    <AlertTriangle size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />
                     <div>
-                        <div style={{ fontWeight: 800, color: '#991b1b', fontSize: '14px' }}>
+                        <div style={{ fontWeight: 600, color: '#991b1b', fontSize: '14px' }}>
                             Final Call Raising is Blocked for this Plant
                         </div>
                         <div style={{ color: '#b91c1c', fontSize: '13px', marginTop: '2px', lineHeight: 1.4 }}>
@@ -968,20 +944,20 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
 
             {/* ── Main Table ── */}
             <div style={{
-                background: '#fff', borderRadius: 16,
+                background: '#fff', borderRadius: 12,
                 border: '1px solid #e2e8f0', overflow: 'hidden',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)'
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)'
             }}>
-                <div style={{ overflowX: 'auto' }}>
+                <div style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
                     <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 760 }}>
                         <thead>
-                            <tr style={{ background: '#fdf8e6', borderBottom: '2px solid #e2e8f0' }}>
+                            <tr style={{ background: '#f8fafc' }}>
                                 <th style={thStyle}></th>
                                 <th style={thStyle}>PO No. &amp; Date</th>
                                 <th style={thStyle}>IBS Case No.</th>
                                 <th style={{ ...thStyle, textAlign: 'center' }}>PO Quantity</th>
-                                <th style={{ ...thStyle, textAlign: 'center' }}>Final Quantity Accepted Till Now</th>
-                                <th style={{ ...thStyle, textAlign: 'center' }}>Quantity Remaining</th>
+                                <th style={{ ...thStyle, textAlign: 'center' }}>Accepted till now</th>
+                                <th style={{ ...thStyle, textAlign: 'center' }}>Remaining</th>
                                 <th style={{ ...thStyle, textAlign: 'right' }}>Total PO Value</th>
                             </tr>
                         </thead>
@@ -1003,9 +979,14 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                                 ))
                             ) : paginated.length === 0 ? (
                                 <tr>
-                                    <td colSpan={7} style={{ textAlign: 'center', padding: '60px 0', color: '#94a3b8', fontSize: 14 }}>
-                                        <div style={{ fontSize: 32, marginBottom: 12 }}>📋</div>
-                                        No POs found matching your search.
+                                    <td colSpan={7} style={{ textAlign: 'center', padding: '48px 16px', color: '#64748b', fontSize: 13 }}>
+                                        <FileSearch size={24} strokeWidth={1.5} aria-hidden="true" style={{ color: '#94a3b8', marginBottom: 8 }} />
+                                        <div style={{ fontWeight: 600, color: '#1e293b', fontSize: 14 }}>
+                                            {search ? 'No POs match your search' : 'No purchase orders assigned yet'}
+                                        </div>
+                                        <div style={{ marginTop: 4 }}>
+                                            {search ? 'Try another PO number or authority' : 'Use Sync PO to fetch the latest POs from IREPS'}
+                                        </div>
                                     </td>
                                 </tr>
                             ) : (
@@ -1056,7 +1037,7 @@ const PoAssignedDashboard = ({ vendorCode, plantId }) => {
                         <span style={{
                             padding: '4px 12px', borderRadius: 6,
                             border: '1px solid #e2e8f0', background: '#fff',
-                            color: '#0f172a', fontWeight: 700, fontSize: 12
+                            color: '#1e293b', fontWeight: 500, fontSize: 12, fontVariantNumeric: 'tabular-nums'
                         }}>
                             Page {page} of {totalPages || 1}
                         </span>

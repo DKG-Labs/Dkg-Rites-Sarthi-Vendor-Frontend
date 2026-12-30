@@ -1,3 +1,4 @@
+import './InventoryManagementDashboard.css';
 import React, { useState } from 'react';
 import VirginMaterial from './VirginMaterial';
 import CarbonBlack from './CarbonBlack';
@@ -178,66 +179,50 @@ const InventoryManagementDashboard = ({ vendorCode, plantId }) => {
     return (
         <div className="fade-in">
             {/* ── Tab Cards — identical pattern to Plant Declaration ── */}
-            <div className="ie-tab-row" style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(5, 1fr)',
-                gap: '10px',
-                marginBottom: '24px'
-            }}>
+            <div className="ie-tab-grid" role="tablist" aria-label="Raw material">
                 {MATERIAL_TABS.map(tab => (
-                    <div
+                    <button
                         key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedTab === tab.id}
                         className={`ie-tab-card ${selectedTab === tab.id ? 'active' : ''}`}
                         onClick={() => setSelectedTab(tab.id)}
                     >
                         <h3>{tab.title}</h3>
                         <p>{tab.subtitle}</p>
-                    </div>
+                    </button>
                 ))}
             </div>
 
-            {/* ── KPI Strip for selected material (verified quantities) ── */}
-            <div style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(3, 1fr)',
-                gap: '16px',
-                marginBottom: '28px',
-            }}>
+            {/* ── KPI strip for the selected material (verified quantities, Kgs) ── */}
+            <div className="inv-kpis">
                 {[
-                    { label: 'Material Procured', value: kpis.procured, color: '#059669', bg: '#f0fdf4', border: '#d1fae5' },
-                    { label: 'Material Used', value: kpis.used, color: '#d97706', bg: '#fffbeb', border: '#fef3c7' },
-                    { label: 'Material Balance', value: kpis.balance, color: kpis.balance < 0 ? '#dc2626' : '#2563eb', bg: kpis.balance < 0 ? '#fef2f2' : '#f0f7ff', border: kpis.balance < 0 ? '#fee2e2' : '#dbeafe' },
+                    { label: 'Material procured', value: kpis.procured },
+                    { label: 'Material used', value: kpis.used },
+                    { label: 'Material balance', value: kpis.balance, isBalance: true },
                 ].map(kpi => (
-                    <div key={kpi.label} style={{
-                        background: kpi.bg,
-                        border: `1px solid ${kpi.border}`,
-                        borderRadius: '12px',
-                        padding: '16px 20px',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: '4px',
-                        boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                    }}>
-                        <span style={{ fontSize: '10px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                            {kpi.label}
-                        </span>
-                        <span style={{ fontSize: '1.5rem', fontWeight: '800', color: kpi.color, fontFamily: 'var(--font-secondary)', lineHeight: 1 }}>
-                            {kpi.value.toFixed(2)}
-                            <span style={{ fontSize: '12px', fontWeight: '600', color: '#64748b', marginLeft: '6px', textTransform: 'none' }}>Kgs</span>
+                    <div key={kpi.label} className="inv-kpi">
+                        <span className="inv-kpi-label">{kpi.label}</span>
+                        <span className={`inv-kpi-value${kpi.isBalance && kpi.value < 0 ? ' is-negative' : ''}`}>
+                            {kpi.value.toFixed(2)}<span className="inv-kpi-unit">Kgs</span>
                         </span>
                     </div>
                 ))}
             </div>
 
-            {/* ── Incoming / Consumption / Ledger ── */}
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '20px' }}>
+            {/* ── Incoming / Consumption / Ledger — segmented control; the pill glides to the selected tab ── */}
+            <div className="seg" role="tablist" aria-label="Register"
+                style={{ '--seg-count': SUB_TABS.length, '--seg-index': Math.max(0, SUB_TABS.findIndex(t => t.id === subTab)) }}>
+                <span className="seg-pill" aria-hidden="true" />
                 {SUB_TABS.map(t => (
                     <button
                         key={t.id}
                         type="button"
+                        role="tab"
+                        aria-selected={subTab === t.id}
+                        className={`seg-btn${subTab === t.id ? ' is-active' : ''}`}
                         onClick={() => setSubTab(t.id)}
-                        className={subTab === t.id ? 'btn-primary' : 'btn-secondary'}
-                        style={{ padding: '0.5rem 1.4rem' }}
                     >
                         {t.label}
                     </button>

@@ -70,8 +70,8 @@ const AnnexurePage = ({
     }
 
     if (prefix === 'EP') {
-      // EP Prefix (Process Inspection): Process Inspection Register (F/ERC-01)
-      return annexureList.filter(a => a.id === 'process-inspection');
+      // EP Prefix (Process Inspection): ITP, Process Inspection Register (F/ERC-01)
+      return annexureList.filter(a => a.id === 'inspection-test-plan' || a.id === 'process-inspection');
     }
 
     // Fallback: show all
@@ -212,7 +212,9 @@ const AnnexurePage = ({
       const annexureElement = annexureRef.current;
       const today = new Date();
       const dateStr = today.toISOString().split('T')[0];
-      const filename = `${selectedAnnexure.code}_${selectedCall?.call_no || 'report'}_${dateStr}.pdf`;
+      const filename = selectedAnnexure.id === 'process-inspection'
+        ? `${selectedCall?.call_no || 'report'} (Process Report).pdf`
+        : `${selectedAnnexure.code}_${selectedCall?.call_no || 'report'}_${dateStr}.pdf`;
 
       const pdfBlob = await captureElementToPdfBlob(annexureElement, {
         filename,

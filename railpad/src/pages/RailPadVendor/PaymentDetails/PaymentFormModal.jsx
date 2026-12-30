@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Upload, CheckCircle2 } from 'lucide-react';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const calculateGST = (baseAmount, gstRate = 18) => {
     return Math.round((baseAmount * gstRate) / 100);
@@ -238,7 +239,7 @@ const PaymentFormModal = ({ isOpen, onClose, onSubmit, editData = null, selected
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
                                 Payment Mode <span style={{ color: '#dc2626' }}>*</span>
                             </label>
-                            <select
+                            <SelectMenu
                                 name="payment_mode"
                                 value={formData.payment_mode}
                                 onChange={handleChange}
@@ -251,7 +252,7 @@ const PaymentFormModal = ({ isOpen, onClose, onSubmit, editData = null, selected
                                 {paymentModes.map(m => (
                                     <option key={m.value} value={m.value}>{m.label}</option>
                                 ))}
-                            </select>
+                            </SelectMenu>
                             {errors.payment_mode && (
                                 <span style={{ fontSize: '11px', color: '#dc2626', marginTop: '4px', display: 'block' }}>{errors.payment_mode}</span>
                             )}

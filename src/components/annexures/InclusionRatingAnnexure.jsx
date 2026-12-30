@@ -84,7 +84,7 @@ const InclusionRatingAnnexure = ({ data, selectedCall }) => {
                   <>
                     <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{pageIdx + 1}</td>
                     <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{page.heatNo || '-'}</td>
-                    <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{page.colourCode || '-'}</td>
+                    <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{['', '-', 'NULL', 'NA', 'N/A'].includes(String(page.colourCode ?? '').trim().toUpperCase()) ? 'NA' : page.colourCode}</td>
                     <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{page.lotNo || '-'}</td>
                     <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{page.quantity || '-'}</td>
                     <td className="annexure-td data-cell" rowSpan={page.rows.length} style={{ verticalAlign: 'middle' }}>{page.sampleSize || '-'}</td>

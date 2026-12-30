@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import RaiseRailPadInspectionCallForm from './RaiseRailPadInspectionCallForm';
 import RaiseRailPadProcessCallForm from './RaiseRailPadProcessCallForm';
 import { Package, Plus } from 'lucide-react';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const RaiseRailPadCallWrapper = (props) => {
     const srKey = String(props.srItem?.itemSrNo || props.srItem?.srNo || '').trim();
@@ -76,7 +77,7 @@ const RaiseRailPadCallWrapper = (props) => {
                 {/* ── Dropdown Section ── */}
                 <div style={{ padding: '16px 20px', borderBottom: '1px solid #e2e8f0', background: '#f8fafc' }}>
                     <label style={{ display: 'block', fontSize: '11px', fontWeight: 800, color: '#475569', marginBottom: '6px', textTransform: 'uppercase' }}>Type of Call <span style={{ color: '#ef4444' }}>*</span></label>
-                    <select 
+                    <SelectMenu 
                         value={callType} 
                         onChange={e => handleCallTypeChange(e.target.value)} 
                         style={{ width: '300px', height: '38px', padding: '0 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontWeight: 700, color: '#1e293b', background: '#fff', fontSize: '14px', outline: 'none', boxShadow: '0 1px 2px rgba(0,0,0,0.05)' }}
@@ -84,7 +85,7 @@ const RaiseRailPadCallWrapper = (props) => {
                         <option value="">Select Type of Call</option>
                         <option value="PROCESS">Process</option>
                         <option value="FINAL">Final</option>
-                    </select>
+                    </SelectMenu>
                 </div>
 
                 {/* ── Inline block warning ── */}

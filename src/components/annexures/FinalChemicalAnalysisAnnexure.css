@@ -103,12 +103,12 @@
   border-collapse: collapse;
   width: 100%;
   max-width: 100%;
-  font-size: 10px;
+  font-size: 13px;
   table-layout: auto;
 }
 
 .final-chemical-table .annexure-th {
-  font-size: 9px;
+  font-size: 12px;
   padding: 6px 4px;
   line-height: 1.2;
   font-weight: bold;
@@ -119,7 +119,7 @@
 }
 
 .final-chemical-table .annexure-td {
-  font-size: 10px;
+  font-size: 13px;
   padding: 5px 3px;
   border: 1px solid #000;
   text-align: center;
@@ -130,7 +130,7 @@
 
 /* Sub-header - chemical parameters */
 .final-chemical-table .sub-header {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: bold;
   padding: 6px 2px;
 }
@@ -141,13 +141,13 @@
   padding-left: 8px;
   width: 150px;
   min-width: 150px;
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 
 /* Specification Values Header Cells */
 .final-chemical-table .spec-value {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: normal;
   color: #000;
   padding: 4px;
@@ -179,7 +179,7 @@
 .final-chemical-table .rotated-text {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  font-size: 9px;
+  font-size: 12px;
   white-space: nowrap;
   padding: 3px 0;
   line-height: 1.2;
@@ -397,30 +397,30 @@
 
   /* Compact table */
   .final-chemical-table {
-    font-size: 7px;
+    font-size: 10px;
     width: 100%;
     page-break-inside: avoid;
   }
 
   .final-chemical-table .annexure-th {
-    font-size: 6px;
+    font-size: 9px;
     padding: 1px;
     line-height: 1.1;
   }
 
   .final-chemical-table .annexure-td {
-    font-size: 7px;
+    font-size: 10px;
     padding: 2px 1px;
     line-height: 1.1;
     height: 60px;
   }
 
   .final-chemical-table .rotated-text {
-    font-size: 6px;
+    font-size: 9px;
   }
 
   .final-chemical-table .sub-header {
-    font-size: 6px;
+    font-size: 9px;
   }
 
   /* Compact footer */

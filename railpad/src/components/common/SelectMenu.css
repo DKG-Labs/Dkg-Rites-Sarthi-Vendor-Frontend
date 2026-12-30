@@ -1,0 +1,38 @@
+/* Styled select (light theme, 40px control, 8px radius). Page classes such as .form-select may also size the control. */
+.sm-root { position: relative; width: 100%; max-width: 100%; min-width: 0; }
+.sm-trigger { width: 100%; min-height: 40px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #fff; background-image: none !important; border: 1px solid #e2e8f0; border-radius: 8px; font: inherit; font-size: 14px;
+  color: #1e293b; cursor: pointer; text-align: left; box-sizing: border-box; -webkit-appearance: none; appearance: none;
+  transition: border-color 150ms cubic-bezier(0.2,0,0,1), box-shadow 150ms cubic-bezier(0.2,0,0,1); }
+.sm-trigger:hover:not(:disabled) { border-color: #cbd5e1; }
+.sm-trigger:focus-visible, .sm-trigger.is-open { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+.sm-trigger:disabled { background: #f1f5f9; color: #94a3b8; cursor: not-allowed; }
+.sm-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-value.is-placeholder { color: #94a3b8; }
+.sm-chevron { color: #64748b; flex-shrink: 0; transition: transform 150ms cubic-bezier(0.2,0,0,1); }
+.sm-trigger.is-open .sm-chevron { transform: rotate(180deg); }
+.sm-required { position: absolute; left: 50%; bottom: 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+/* The open list floats over the page (portalled, fixed): sized to its longest option, never narrower than the control */
+.sm-menu { position: fixed; z-index: 100000; width: max-content; max-width: min(420px, calc(100vw - 16px));
+  padding: 4px; box-sizing: border-box;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, .12);
+  animation: sm-in 150ms cubic-bezier(0.2,0,0,1); }
+.sm-menu.is-up { animation-name: sm-in-up; }
+.sm-menu ul { margin: 0; padding: 0; list-style: none; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.sm-search { display: flex; align-items: center; gap: 8px; padding: 0 8px; margin-bottom: 4px; height: 36px; border-bottom: 1px solid #f1f5f9; color: #94a3b8; }
+/* Global input styles (index.css / page CSS) must not draw a second box inside the search row */
+.sm-search input, .sm-search input:focus, .sm-search input:focus-visible {
+  flex: 1; min-width: 0; width: auto; height: auto; min-height: 0; margin: 0; padding: 0 !important;
+  border: 0 !important; border-radius: 0; outline: none !important; box-shadow: none !important; background: transparent !important;
+  font: inherit; font-size: 14px; color: #1e293b; }
+.sm-search:focus-within { color: #2563eb; }
+.sm-option { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 10px;
+  border-radius: 6px; font-size: 14px; font-weight: 400; color: #1e293b; cursor: pointer; box-sizing: border-box; }
+.sm-option > span { min-width: 0; overflow-wrap: anywhere; }
+.sm-option.is-active { background: #f1f5f9; }
+.sm-option.is-selected { color: #2563eb; font-weight: 500; }
+.sm-option.is-disabled { color: #cbd5e1; cursor: not-allowed; }
+.sm-empty { padding: 10px; font-size: 13px; color: #94a3b8; }
+@keyframes sm-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@keyframes sm-in-up { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sm-menu { animation: none; } .sm-trigger, .sm-chevron { transition: none; } }

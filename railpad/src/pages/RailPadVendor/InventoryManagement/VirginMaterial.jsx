@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import InventoryTable from './InventoryTable';
 import { validateDuplicateDocs } from './inventoryUtils';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const RUBBER_TYPES = ['Natural Rubber', 'RSS1', 'RSS2', 'RSS3', 'SBR', 'PBR'];
 
@@ -148,10 +149,10 @@ export const FormDate = ({ label, value, onChange, error }) => (
 export const FormSelect = ({ label, value, options, onChange, error, placeholder }) => (
     <div className="form-group">
         <label className="form-label">{label} <span style={{ color: '#dc2626' }}>*</span></label>
-        <select className={`form-select${error ? ' input-error' : ''}`} value={value} onChange={e => onChange(e.target.value)}>
+        <SelectMenu className={`form-select${error ? ' input-error' : ''}`} value={value} onChange={e => onChange(e.target.value)}>
             <option value="">{placeholder || `Select ${label}`}</option>
             {options.map(o => <option key={o} value={o}>{o}</option>)}
-        </select>
+        </SelectMenu>
         {error && <span className="error-msg">{error}</span>}
     </div>
 );

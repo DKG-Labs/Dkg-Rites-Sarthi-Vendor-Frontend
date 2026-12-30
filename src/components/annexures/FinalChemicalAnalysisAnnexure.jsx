@@ -81,7 +81,7 @@ const FinalChemicalAnalysisAnnexure = ({ data = [], selectedCall }) => {
               <tr key={index}>
                 <td className="annexure-td">{index + 1}</td>
                 <td className="annexure-td data-cell">{row.heatNo || ''}</td>
-                <td className="annexure-td data-cell">{row.colourCode || ''}</td>
+                <td className="annexure-td data-cell">{['', '-', 'NULL', 'NA', 'N/A'].includes(String(row.colourCode ?? '').trim().toUpperCase()) ? 'NA' : row.colourCode}</td>
                 <td className="annexure-td data-cell">{row.lotNo || ''}</td>
                 <td className="annexure-td data-cell">{row.qtyNo || row.quantity || row.quantityEa || ''}</td>
                 <td className="annexure-td data-cell">{row.sampleSize || ''}</td>

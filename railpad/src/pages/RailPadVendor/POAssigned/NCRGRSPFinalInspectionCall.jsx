@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import inspectionCallService from '../../../services/inspectionCallService';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 // ─── Master Catalog of NCRGRSP Types & Official Drawings ──────────────────────
 // Source: PL-60217240 | PL-60217223 | PL-60217250 | PL-60217241 | Northern Railway Annexures A–F | Annexure-B (Photo)
@@ -2408,7 +2409,7 @@ const NCRGRSPFinalInspectionCall = ({
                     style={{ ...inputStyle, background: '#f8fafc', fontWeight: 700, color: '#1e293b' }}
                   />
                 ) : (
-                  <select
+                  <SelectMenu
                     value={selectedRailPadType}
                     onChange={e => {
                       const val = e.target.value;
@@ -2428,7 +2429,7 @@ const NCRGRSPFinalInspectionCall = ({
                     {padTypeOptions.map(type => (
                       <option key={type} value={type}>{type}</option>
                     ))}
-                  </select>
+                  </SelectMenu>
                 )}
               </div>
 
@@ -3150,7 +3151,7 @@ const NCRGRSPFinalInspectionCall = ({
                                       {isReadOnly ? (
                                         <span style={{ fontWeight: 800, color: '#1e293b' }}>{row.batchNo}</span>
                                       ) : (
-                                        <select
+                                        <SelectMenu
                                           value={row.batchNo}
                                           onChange={e => handleRowBatchChange(lotIdx, row.id, e.target.value)}
                                           style={{ ...selectStyle, padding: '4px 8px', height: 32 }}
@@ -3159,7 +3160,7 @@ const NCRGRSPFinalInspectionCall = ({
                                           {batchInventory.map(b => (
                                             <option key={b.batchNo} value={b.batchNo}>{b.batchNo}</option>
                                           ))}
-                                        </select>
+                                        </SelectMenu>
                                       )}
                                     </td>
 
@@ -3168,7 +3169,7 @@ const NCRGRSPFinalInspectionCall = ({
                                       {isReadOnly ? (
                                         <span style={{ fontWeight: 800, color: '#1677ff' }}>{row.drawingNo}</span>
                                       ) : (
-                                        <select
+                                        <SelectMenu
                                           value={row.drawingNo}
                                           onChange={e => handleRowDrawingChange(lotIdx, row.id, e.target.value)}
                                           style={{ ...selectStyle, padding: '4px 8px', height: 32, fontWeight: 700, color: '#1677ff' }}
@@ -3185,7 +3186,7 @@ const NCRGRSPFinalInspectionCall = ({
                                               </option>
                                             );
                                           })}
-                                        </select>
+                                        </SelectMenu>
                                       )}
                                     </td>
 

@@ -115,54 +115,100 @@
     color: #3b82f6;
 }
 
-/* Sub-card (Tabs) specific design from image */
+/* Section tabs (Inventory materials, Plant Declaration): same quiet tile as the module tiles above
+   (FRONTEND_DESIGN_RULES §1.2 / §1.3 / §1.8) — left aligned, light selected step, no lift, no glow */
 .ie-tab-card {
-    background: white;
-    border: 2px solid #e2e8f0;
-    border-radius: 32px; /* Very rounded corners */
-    padding: 24px 20px;
+    background: #fff;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 12px 16px;
     cursor: pointer;
-    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 100ms cubic-bezier(0.2, 0, 0, 1);
     display: flex;
     flex-direction: column;
-    align-items: center;
     justify-content: center;
-    gap: 8px;
-    text-align: center;
-    min-height: 95px;
-    height: auto;
+    gap: 2px;
+    text-align: left;
+    min-height: 60px;
     width: 100%;
     box-sizing: border-box;
+    min-width: 0;
 }
 
 .ie-tab-card:hover {
-    border-color: #42818c;
-    background: #f0f9fa;
-    transform: translateY(-2px);
+    border-color: #cbd5e1;
+    background: #f8fafc;
 }
 
+.ie-tab-card:active { transform: scale(0.98); }
+.ie-tab-card:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); }
+
 .ie-tab-card.active {
-    background: #f0f9fa;
-    border-color: #42818c;
-    box-shadow: 0 10px 15px -3px rgba(66, 129, 140, 0.05);
-    transform: translateY(-2px);
+    background: #eff6ff;
+    border-color: #2563eb;
 }
 
 .ie-tab-card h3,
 .ie-tab-title {
-    font-weight: 800;
-    font-size: var(--fs-md);
-    color: #42818c; /* Teal title */
-    letter-spacing: -0.01em;
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1.3;
+    color: #1e293b;
     margin: 0;
 }
+
+.ie-tab-card.active h3 { color: #1d4ed8; }
 
 .ie-tab-card p,
 .ie-tab-subtitle {
     font-size: 12px;
-    color: #64748b; /* Muted subtitle */
-    font-weight: 500;
+    line-height: 1.3;
+    color: #64748b;
+    font-weight: 400;
     margin: 0;
+}
+
+/* Segmented control (Incoming / Consumption / Ledger, Pending / Verified…): the white pill glides under the
+   selected option (FRONTEND_DESIGN_RULES §1.9 Tab Pill Glide). Set --seg-count and --seg-index inline. */
+.seg { position: relative; display: inline-grid; grid-template-columns: repeat(var(--seg-count), minmax(110px, 1fr));
+  padding: 4px; margin-bottom: 16px; background: #f1f5f9; border-radius: 10px; max-width: 100%; box-sizing: border-box; }
+.seg-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--seg-count));
+  background: #fff; border-radius: 8px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  transform: translateX(calc(var(--seg-index) * 100%)); transition: transform 200ms cubic-bezier(0.2, 0, 0, 1); }
+.seg-btn { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  height: 32px; padding: 0 16px; border: 0; background: transparent; border-radius: 8px;
+  font: inherit; font-size: 13px; font-weight: 500; color: #64748b; cursor: pointer; white-space: nowrap;
+  transition: color 150ms cubic-bezier(0.2, 0, 0, 1); }
+.seg-btn:hover { color: #1e293b; }
+.seg-btn.is-active { color: #1e293b; font-weight: 600; }
+.seg-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); }
+.seg-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.seg-count { font-size: 12px; font-weight: 500; color: #64748b; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 640px) {
+    .seg { display: grid; width: 100%; grid-template-columns: repeat(var(--seg-count), 1fr); }
+    .seg-btn { padding: 0 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .seg-pill, .seg-btn { transition: none; }
+}
+
+/* Grid for section tabs: as many per row as fit (5 on desktop), 1 per row on phones */
+.ie-tab-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+    margin-bottom: 16px;
+}
+
+@media (max-width: 640px) {
+    .ie-tab-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .ie-tab-card { transition: none; }
+    .ie-tab-card:active { transform: none; }
 }
 
 /* Content Area */
@@ -198,14 +244,13 @@ table {
 }
 
 th {
-    background: #fdf8e6;
+    background: #f8fafc;
     padding: 0.75rem 0.5rem;
     text-align: left;
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    border-bottom: 2px solid var(--border-color);
+    font-size: 12px;
+    font-weight: 500;
+    color: #64748b;
+    border-bottom: 1px solid var(--border-color);
 }
 
 td {
@@ -297,41 +342,54 @@ td {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.6rem 1.25rem;
+    /* Control radius and height from FRONTEND_DESIGN_RULES §1.3 / §1.4 — not a pill */
+    min-height: 40px;
+    padding: 0 16px;
     background: var(--primary-color);
     color: #fff;
-    border: none;
-    border-radius: 50px;
+    border: 1px solid transparent;
+    border-radius: 8px;
     font-weight: 600;
     font-size: 0.8125rem;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 100ms cubic-bezier(0.2, 0, 0, 1);
     gap: 8px;
 }
 
-.btn-primary:hover {
+/* Hover changes colour only; press scales down a touch (§1.8 / §1.9) */
+.btn-primary:hover:not(:disabled) {
     background: var(--primary-hover);
-    transform: translateY(-1px);
 }
 
 .btn-secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    padding: 0.6rem 1.25rem;
-    background: transparent;
+    gap: 8px;
+    min-height: 40px;
+    padding: 0 16px;
+    background: #fff;
     border: 1px solid #cbd5e1;
-    color: var(--text-muted);
-    border-radius: 50px;
+    color: #334155;
+    border-radius: 8px;
     font-weight: 600;
     font-size: 0.8125rem;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 100ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.btn-secondary:hover {
+.btn-secondary:hover:not(:disabled) {
     background: #f8fafc;
     color: var(--text-main);
+}
+
+.btn-primary:active:not(:disabled), .btn-secondary:active:not(:disabled) { transform: scale(0.98); }
+.btn-primary:focus-visible, .btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); }
+.btn-primary:disabled, .btn-secondary:disabled { opacity: 0.55; cursor: not-allowed; }
+
+@media (prefers-reduced-motion: reduce) {
+    .btn-primary, .btn-secondary { transition: none; }
+    .btn-primary:active:not(:disabled), .btn-secondary:active:not(:disabled) { transform: none; }
 }
 
 .back-btn {

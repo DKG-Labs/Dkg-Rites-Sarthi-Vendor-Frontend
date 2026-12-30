@@ -11,6 +11,7 @@ import {
 import { API_CONFIG } from '../../../services/config';
 import NCRGRSPFinalInspectionCall from './NCRGRSPFinalInspectionCall';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 // One process batch = batch no + production day. Plants reuse batch numbers on different days
@@ -1139,7 +1140,7 @@ const RaiseRailPadInspectionCallForm = ({
                         <label style={{ display: 'block', fontSize: '10px', fontWeight: 800, color: '#475569', marginBottom: '4px', textTransform: 'uppercase' }}>
                             TYPE OF CALL <span style={{ color: '#ef4444' }}>*</span>
                         </label>
-                        <select
+                        <SelectMenu
                             value="Final"
                             disabled={true}
                             style={{
@@ -1149,7 +1150,7 @@ const RaiseRailPadInspectionCallForm = ({
                             }}
                         >
                             <option value="Final">Final</option>
-                        </select>
+                        </SelectMenu>
                     </div>
 
                     {/* ════ SECTION A ════ */}
@@ -1197,7 +1198,7 @@ const RaiseRailPadInspectionCallForm = ({
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '10px', marginBottom: '10px' }}>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '10px', fontWeight: 800, color: '#475569', marginBottom: '3px', textTransform: 'uppercase' }}>RAIL PAD TYPE <span style={{ color: '#ef4444' }}>*</span></label>
-                                    <select
+                                    <SelectMenu
                                         value={railPadType}
                                         onChange={e => handleRailPadTypeChange(e.target.value)}
                                         disabled={isReadOnly}
@@ -1210,12 +1211,12 @@ const RaiseRailPadInspectionCallForm = ({
                                     >
                                         <option value="" disabled>Select Rail Pad Type</option>
                                         {padTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
+                                    </SelectMenu>
                                 </div>
                                 <div>
                                     <label style={{ display: 'block', fontSize: '10px', fontWeight: 800, color: '#475569', marginBottom: '3px', textTransform: 'uppercase' }}>Drawing No. <span style={{ color: '#ef4444' }}>*</span></label>
                                     {drawingMapping[railPadType] && drawingMapping[railPadType].length > 0 ? (
-                                        <select
+                                        <SelectMenu
                                             value={drawingNo}
                                             onChange={e => { setDrawingNo(e.target.value); setSelectedProcessIcs([]); setInventory([]); setLots([{ id: 1, lotNo: 'LOT-1', selectedBatches: {} }]); }}
                                             disabled={isReadOnly || !railPadType}
@@ -1228,7 +1229,7 @@ const RaiseRailPadInspectionCallForm = ({
                                         >
                                             <option value="" disabled>Select Drawing</option>
                                             {drawingMapping[railPadType].map(d => <option key={d} value={d}>{d}</option>)}
-                                        </select>
+                                        </SelectMenu>
                                     ) : (
                                         <input
                                             type="text"
@@ -2136,7 +2137,7 @@ const PartialOfferingModal = ({ lot, activePartialLotIdx, allLots = [], lotLimit
                         <label style={{ display: 'block', fontSize: '9px', fontWeight: 900, color: '#64748b', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.02em' }}>
                             Add Production Batch to Lot
                         </label>
-                        <select
+                        <SelectMenu
                             onChange={(e) => handleAddBatch(e.target.value)}
                             value=""
                             style={{
@@ -2152,7 +2153,7 @@ const PartialOfferingModal = ({ lot, activePartialLotIdx, allLots = [], lotLimit
                                     {b.batchNo || 'Unnamed Batch'} — {b.pending.toLocaleString()} Nos available ({formatDateDDMMYY(b.productionDate)})
                                 </option>
                             ))}
-                        </select>
+                        </SelectMenu>
                         {availableOptions.length === 0 && (
                             <p style={{ margin: '4px 0 0', fontSize: '10px', color: '#64748b', fontWeight: 600 }}>
                                 {allBatches.length === 0

@@ -10,6 +10,7 @@ import diversionService, { diversionErrorMessage } from '../../../services/diver
 import poAssignedService from '../../../services/poAssignedService';
 import { API_BASE_URL } from '../../../services/config';
 import { isAzureBlobUrl, openStoredFile } from '../../../services/storedFileService';
+import { X, Search, Factory, FileText, UserRound, Check, ChevronDown } from 'lucide-react';
 import './ercDiversionForm.css';
 
 const authHeaders = () => {
@@ -88,19 +89,19 @@ const SearchableIcDropdown = ({ options = [], value = '', onChange, placeholder,
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {(selectedOption || value) && !disabled && (
-            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }}>✕</button>
+            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }} aria-label="Clear selection"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>
           )}
-          <span className={`searchable-select-chevron ${isOpen ? 'open' : ''}`}>▼</span>
+          <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className={`searchable-select-chevron ${isOpen ? 'open' : ''}`} />
         </div>
       </div>
 
       {isOpen && (
         <div className="searchable-select-menu">
           <div className="searchable-select-search-box">
-            <span className="searchable-select-search-icon">🔍</span>
-            <input ref={inputRef} type="text" className="searchable-select-search-input" placeholder="Search by IC No, PO No, Item Sr..."
+            <Search size={16} strokeWidth={1.5} aria-hidden="true" className="searchable-select-search-icon" />
+            <input ref={inputRef} type="text" className="searchable-select-search-input" placeholder="IC no., PO no. or item Sr."
               value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} onClick={(e) => e.stopPropagation()} />
-            {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')}>✕</button>}
+            {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')} aria-label="Clear search"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>}
           </div>
           <div className="searchable-select-options">
             {loading ? (
@@ -124,12 +125,12 @@ const SearchableIcDropdown = ({ options = [], value = '', onChange, placeholder,
                     <span className="searchable-select-bal-badge">Bal: {ic.availableBalanceQty} {ic.unitOfMeasurement || 'Nos'}</span>
                   </div>
                   <div className="searchable-select-option-sub">
-                    <span>📄 PO / Item: <strong>{formatPoAndItem(ic.poNo, ic.poSerialNo)}</strong></span>
-                    {ic.callNo && ic.callNo !== ic.certificateNo && <span>📞 Call: {ic.callNo}</span>}
+                    <span>PO / item: <strong>{formatPoAndItem(ic.poNo, ic.poSerialNo)}</strong></span>
+                    {ic.callNo && ic.callNo !== ic.certificateNo && <span>Call: {ic.callNo}</span>}
                   </div>
                   {ic.ieName && (
                     <div className="searchable-select-option-sub" style={{ marginTop: '2px', gap: '12px' }}>
-                      <span style={{ color: '#0f172a', fontSize: '11px' }}>👤 IE: <strong>{ic.ieName}</strong></span>
+                      <span style={{ color: '#0f172a', fontSize: '12px' }}>IE: <strong>{ic.ieName}</strong></span>
                     </div>
                   )}
                 </div>
@@ -143,7 +144,7 @@ const SearchableIcDropdown = ({ options = [], value = '', onChange, placeholder,
 };
 
 /** Dropdown; shows a search box when it has more than 5 options (or searchable is set). */
-const ModernSelect = ({ options = [], value = '', onChange, placeholder = '-- Select an option --', disabled = false, searchable, searchPlaceholder = 'Search...' }) => {
+const ModernSelect = ({ options = [], value = '', onChange, placeholder = '-- Select an option --', disabled = false, searchable, searchPlaceholder = 'Search' }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const containerRef = useRef(null);
@@ -178,19 +179,19 @@ const ModernSelect = ({ options = [], value = '', onChange, placeholder = '-- Se
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
           {selectedOption && !disabled && (
-            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }}>✕</button>
+            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }} aria-label="Clear selection"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>
           )}
-          <span className={`searchable-select-chevron ${isOpen ? 'open' : ''}`}>▼</span>
+          <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className={`searchable-select-chevron ${isOpen ? 'open' : ''}`} />
         </div>
       </div>
       {isOpen && !disabled && (
         <div className="searchable-select-menu">
           {showSearch && (
             <div className="searchable-select-search-box">
-              <span className="searchable-select-search-icon">🔍</span>
+              <Search size={16} strokeWidth={1.5} aria-hidden="true" className="searchable-select-search-icon" />
               <input ref={inputRef} type="text" className="searchable-select-search-input" placeholder={searchPlaceholder}
                 value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} onClick={(e) => e.stopPropagation()} />
-              {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')}>✕</button>}
+              {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')} aria-label="Clear search"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>}
             </div>
           )}
           <div className="searchable-select-options">
@@ -208,7 +209,7 @@ const ModernSelect = ({ options = [], value = '', onChange, placeholder = '-- Se
                     <div style={{ fontWeight: isSelected ? 600 : 400 }}>{opt.label}</div>
                     {opt.subtext && <div style={{ fontSize: '11px', color: '#64748b' }}>{opt.subtext}</div>}
                   </div>
-                  {isSelected && <span style={{ color: '#0284c7', fontWeight: 'bold' }}>✓</span>}
+                  {isSelected && <Check size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#2563eb' }} />}
                 </div>
               );
             })}
@@ -262,18 +263,18 @@ const SearchablePoDropdown = ({ options = [], value = '', onChange, placeholder 
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {selectedOption && (
-            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }}>✕</button>
+            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }} aria-label="Clear selection"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>
           )}
-          <span className={`searchable-select-chevron ${isOpen ? 'open' : ''}`}>▼</span>
+          <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className={`searchable-select-chevron ${isOpen ? 'open' : ''}`} />
         </div>
       </div>
       {isOpen && (
         <div className="searchable-select-menu">
           <div className="searchable-select-search-box">
-            <span className="searchable-select-search-icon">🔍</span>
-            <input ref={inputRef} type="text" className="searchable-select-search-input" placeholder="Search by PO number, zone, description..."
+            <Search size={16} strokeWidth={1.5} aria-hidden="true" className="searchable-select-search-icon" />
+            <input ref={inputRef} type="text" className="searchable-select-search-input" placeholder="PO number, zone or description"
               value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} onClick={(e) => e.stopPropagation()} />
-            {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')}>✕</button>}
+            {searchTerm && <button type="button" className="searchable-select-clear-btn" onClick={() => setSearchTerm('')} aria-label="Clear search"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>}
           </div>
           <div className="searchable-select-options">
             {filteredOptions.length === 0 ? (
@@ -309,7 +310,7 @@ const SearchablePoItemDropdown = ({ options = [], value = '', onChange, placehol
         <div className="searchable-select-trigger-content">
           {selectedOption || value ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '14px' }}>🔢</span>
+              
               <span style={{ fontWeight: 600, color: '#0f172a' }}>{selectedOption ? selectedOption.poSerialNo : value}</span>
               {selectedOption?.poDes && (
                 <span style={{ fontSize: '12px', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>({selectedOption.poDes})</span>
@@ -321,9 +322,9 @@ const SearchablePoItemDropdown = ({ options = [], value = '', onChange, placehol
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
           {selectedOption && !disabled && (
-            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }}>✕</button>
+            <button type="button" className="searchable-select-clear-btn" title="Clear selection" onClick={(e) => { e.stopPropagation(); onChange(''); }} aria-label="Clear selection"><X size={14} strokeWidth={1.5} aria-hidden="true" /></button>
           )}
-          <span className={`searchable-select-chevron ${isOpen ? 'open' : ''}`}>▼</span>
+          <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" className={`searchable-select-chevron ${isOpen ? 'open' : ''}`} />
         </div>
       </div>
       {isOpen && !disabled && (
@@ -335,13 +336,13 @@ const SearchablePoItemDropdown = ({ options = [], value = '', onChange, placehol
               const isSelected = String(opt.poSerialNo) === String(value);
               return (
                 <div key={opt.poSerialNo} className={`modern-select-item ${isSelected ? 'selected' : ''}`} onClick={() => { onChange(opt.poSerialNo); setIsOpen(false); }}>
-                  <span style={{ fontSize: '14px' }}>🔢</span>
+                  
                   <div style={{ flex: 1 }}>
                     <div style={{ fontWeight: 600, color: '#0f172a' }}>Item Sr: {opt.poSerialNo}</div>
                     {opt.poDes && <div style={{ fontSize: '11px', color: '#64748b' }}>{opt.poDes}</div>}
                   </div>
                   {opt.orderedQty ? <span className="searchable-select-bal-badge" style={{ background: '#f8fafc', color: '#475569' }}>Qty: {opt.orderedQty}</span> : null}
-                  {isSelected && <span style={{ color: '#0284c7', fontWeight: 'bold' }}>✓</span>}
+                  {isSelected && <Check size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#2563eb' }} />}
                 </div>
               );
             })}
@@ -355,16 +356,16 @@ const SearchablePoItemDropdown = ({ options = [], value = '', onChange, placehol
 /* ---------- Form ---------- */
 
 const STAGE_OPTIONS = [
-  { value: 'PROCESS', label: 'Process Inspection', icon: '⚙️', subtext: 'RPP IC: in-process rail pad batches' },
-  { value: 'FINAL', label: 'Final Inspection', icon: '🏷️', subtext: 'RPF IC: finished rail pad lots' },
+  { value: 'PROCESS', label: 'Process Inspection', subtext: 'RPP IC: in-process rail pad batches' },
+  { value: 'FINAL', label: 'Final Inspection', subtext: 'RPF IC: finished rail pad lots' },
 ];
 const REASON_OPTIONS = [
-  { value: 'PO_CANCELLATION', label: 'PO Cancellation', icon: '🔄' },
-  { value: 'PO_QUANTITY_REVISION', label: 'PO Quantity Revision', icon: '🔄' },
+  { value: 'PO_CANCELLATION', label: 'PO Cancellation' },
+  { value: 'PO_QUANTITY_REVISION', label: 'PO Quantity Revision' },
 ];
 const UNIT_OPTIONS = [
-  { value: 'Nos', label: 'Nos', icon: '🔢', subtext: 'Numbers' },
-  { value: 'Sets', label: 'Sets', icon: '📦', subtext: 'NCRGRSP sets' },
+  { value: 'Nos', label: 'Nos', subtext: 'Numbers' },
+  { value: 'Sets', label: 'Sets', subtext: 'NCRGRSP sets' },
 ];
 const lineKey = (l) => `${l.lotNo || ''}|${l.batchNo || ''}`;
 const num = (v) => Number(v || 0);
@@ -477,7 +478,6 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
   const cmOptions = useMemo(() => cmList.map((cm) => ({
     value: String(cm.userId),
     label: cm.fullName || cm.username || `CM #${cm.userId}`,
-    icon: '👤',
     subtext: cm.employeeCode ? `${cm.employeeCode} · ${cm.rio || ''}` : (cm.rio || ''),
   })), [cmList]);
 
@@ -582,76 +582,76 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
 
   return (
     <div className="diversion-modal-overlay">
-      <div className="diversion-modal-content rp-div-form">
+      <div className="diversion-modal-content rp-div-form" role="dialog" aria-modal="true" aria-labelledby="rp-div-title">
         <div className="diversion-modal-header">
           <div>
-            <h3 style={{ margin: 0, fontSize: '20px', fontWeight: '700', color: '#0f172a' }}>
-              {isEditMode ? 'Modify Diversion Request' : 'Raise Material Diversion Request'}
+            <h3 id="rp-div-title" style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#0f172a' }}>
+              {isEditMode ? 'Edit diversion request' : 'Raise diversion request'}
             </h3>
             <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#64748b' }}>
-              Transfer inspected & accepted rail pads to a target PO without repeating testing
+              Move inspected and accepted rail pads to a target PO without testing them again
             </p>
           </div>
-          <button type="button" className="diversion-modal-close" onClick={onClose} aria-label="Close">✕</button>
+          <button type="button" className="diversion-modal-close" onClick={onClose} aria-label="Close"><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>
         </div>
 
         {/* Section 1: Stage & Authority */}
         <div className="diversion-card">
-          <div className="diversion-card-title">1. Stage & Controlling Authority</div>
+          <div className="diversion-card-title">1. Stage and controlling authority</div>
           <div className="rp-div-grid-2">
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Inspection Stage</label>
-              <ModernSelect options={STAGE_OPTIONS} value={stage} placeholder="-- Select Inspection Stage --" disabled={isEditMode}
+              <label className="diversion-form-label">Inspection stage</label>
+              <ModernSelect options={STAGE_OPTIONS} value={stage} placeholder="Select inspection stage" disabled={isEditMode}
                 onChange={(val) => { setStage(val || 'FINAL'); setSelectedIcNo(''); setLineItems([]); }} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Manufacturing Plant</label>
+              <label className="diversion-form-label">Manufacturing plant</label>
               <div className="diversion-readonly-field">
-                <span style={{ fontSize: '15px' }}>🏭</span>
+                <Factory size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0 }} />
                 <span className="diversion-readonly-tag">{plantId || '—'}</span>
                 <span className="rp-div-hint">{plantId ? 'Selected plant' : 'Choose a plant on the dashboard'}</span>
               </div>
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Unit of Measurement</label>
-              <ModernSelect options={UNIT_OPTIONS} value={unitOfMeasurement} placeholder="-- Select Unit --" onChange={(v) => setUnitOfMeasurement(v || 'Nos')} />
+              <label className="diversion-form-label">Unit of measurement</label>
+              <ModernSelect options={UNIT_OPTIONS} value={unitOfMeasurement} placeholder="Select unit" onChange={(v) => setUnitOfMeasurement(v || 'Nos')} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Controlling Manager *</label>
-              <ModernSelect options={cmOptions} value={cmUserId} placeholder="-- Select Controlling Manager --" onChange={setCmUserId}
-                searchable searchPlaceholder="Search by name, employee code, RIO..." />
+              <label className="diversion-form-label">Controlling manager *</label>
+              <ModernSelect options={cmOptions} value={cmUserId} placeholder="Select controlling manager" onChange={setCmUserId}
+                searchable searchPlaceholder="Name, employee code or RIO" />
             </div>
           </div>
         </div>
 
         {/* Section 2: Source IC & Target PO */}
         <div className="diversion-card">
-          <div className="diversion-card-title">2. Source IC & Target PO Selection</div>
+          <div className="diversion-card-title">2. Source IC and target PO</div>
           <div className="rp-div-grid-2">
             <div className="diversion-form-group diversion-grid-span-2">
-              <label className="diversion-form-label">Source IC Number *</label>
+              <label className="diversion-form-label">Source IC number *</label>
               <SearchableIcDropdown options={eligibleIcs} value={selectedIcNo} onChange={handleIcChange} loading={loadingIcs} disabled={isEditMode}
-                placeholder={`-- Search & Select Issued ${stage === 'PROCESS' ? 'RPP' : 'RPF'} IC --`} />
+                placeholder={`Select an issued ${stage === 'PROCESS' ? 'RPP' : 'RPF'} IC`} />
             </div>
             <div className="diversion-form-group diversion-grid-span-2">
-              <label className="diversion-form-label">Source PO & Item Sr.</label>
+              <label className="diversion-form-label">Source PO and item Sr.</label>
               <div className="diversion-readonly-field">
-                <span style={{ fontSize: '14px' }}>📄</span>
-                <span style={{ fontWeight: 600, color: '#1e293b' }}>
+                <FileText size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0 }} />
+                <span style={{ fontWeight: 500, color: '#1e293b' }}>
                   {selectedIcDetails ? formatPoAndItem(selectedIcDetails.poNo, selectedIcDetails.poSerialNo)
                     : (isEditMode && initial?.sourcePoNo ? formatPoAndItem(initial.sourcePoNo, initial.sourcePoSrNo) : 'Auto-filled on IC selection')}
                 </span>
               </div>
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Target PO Number *</label>
-              <SearchablePoDropdown options={poOptions} value={targetPoNo} placeholder="-- Search & Select Target PO --"
+              <label className="diversion-form-label">Target PO number *</label>
+              <SearchablePoDropdown options={poOptions} value={targetPoNo} placeholder="Select target PO"
                 onChange={(v) => { setTargetPoNo(v); setTargetPoSrNo(''); }} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Target PO Item Sr. *</label>
+              <label className="diversion-form-label">Target PO item Sr. *</label>
               <SearchablePoItemDropdown options={availableTargetPoItems} value={targetPoSrNo} onChange={setTargetPoSrNo}
-                placeholder="-- Select Target Item Sr --" disabled={!targetPoNo} />
+                placeholder="Select target item Sr." disabled={!targetPoNo} />
             </div>
           </div>
         </div>
@@ -660,36 +660,33 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
         {selectedIcNo && (
           <div className="diversion-card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', flexWrap: 'wrap', gap: '10px' }}>
-              <div className="diversion-card-title" style={{ margin: 0 }}>3. Material Line Quantities</div>
+              <div className="diversion-card-title" style={{ margin: 0 }}>3. Quantities to divert</div>
               <div className="rp-div-type">
                 <label>
-                  <input type="radio" name="rpDiversionType" checked={diversionType === 'PARTIAL'} onChange={() => setType('PARTIAL')} /> Partial Diversion
+                  <input type="radio" name="rpDiversionType" checked={diversionType === 'PARTIAL'} onChange={() => setType('PARTIAL')} /> Partial
                 </label>
                 <label>
-                  <input type="radio" name="rpDiversionType" checked={diversionType === 'COMPLETE'} onChange={() => setType('COMPLETE')} /> Complete Diversion
+                  <input type="radio" name="rpDiversionType" checked={diversionType === 'COMPLETE'} onChange={() => setType('COMPLETE')} /> Complete
                 </label>
               </div>
             </div>
 
             {selectedIcNo && (
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', marginBottom: '14px', padding: '10px 16px', background: 'linear-gradient(135deg, #eff6ff 0%, #f0fdf4 100%)', borderRadius: '10px', border: '1px solid #bfdbfe', boxShadow: '0 1px 3px rgba(59,130,246,0.08)', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <div style={{ width: '30px', height: '30px', borderRadius: '50%', background: 'linear-gradient(135deg, #3b82f6, #06b6d4)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>
-                  </div>
+              <div className="rp-div-icstrip">
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                  <span className="rp-div-icstrip-icon" aria-hidden="true"><UserRound size={16} strokeWidth={1.5} /></span>
                   {selectedIcDetails?.ieName ? (
-                    <div>
-                      <div style={{ fontSize: '10.5px', color: '#64748b', fontWeight: 500, letterSpacing: '0.3px', textTransform: 'uppercase' }}>Certificate Generated By</div>
-                      <div style={{ fontSize: '13px', color: '#1e40af', fontWeight: 700, marginTop: '1px' }}>{selectedIcDetails.ieName}</div>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>Certificate issued by</div>
+                      <div style={{ fontSize: '14px', color: '#0f172a', fontWeight: 500 }}>{selectedIcDetails.ieName}</div>
                     </div>
                   ) : (
-                    <span style={{ fontSize: '12.5px', color: '#475569', fontWeight: 500 }}>Source IC Selected</span>
+                    <span style={{ fontSize: '13px', color: '#475569' }}>Source IC selected</span>
                   )}
                 </div>
-                <button type="button" onClick={viewIcCertificate}
-                  style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: '#fff', background: 'linear-gradient(135deg, #0284c7, #0ea5e9)', border: 'none', padding: '7px 14px', borderRadius: '7px', cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap', boxShadow: '0 1px 4px rgba(2,132,199,0.3)', flexShrink: 0 }}>
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><polyline points="14 2 14 8 20 8" /><line x1="16" y1="13" x2="8" y2="13" /><line x1="16" y1="17" x2="8" y2="17" /></svg>
-                  View IC Certificate
+                <button type="button" className="diversion-tab-btn rp-div-icstrip-btn" onClick={viewIcCertificate}>
+                  <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
+                  View IC certificate
                 </button>
               </div>
             )}
@@ -698,7 +695,7 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
               <div className="searchable-select-empty" style={{ padding: '24px' }}>
                 <span style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#64748b' }}>
                   <span style={{ display: 'inline-block', width: 16, height: 16, border: '2px solid #e2e8f0', borderTopColor: '#2563eb', borderRadius: '50%', animation: 'spin 0.7s linear infinite' }} />
-                  Loading {stage === 'PROCESS' ? 'batches' : 'lots'} of {selectedIcNo}...
+                  Loading {stage === 'PROCESS' ? 'batches' : 'lots'} of {selectedIcNo}…
                 </span>
               </div>
             ) : lineItems.length === 0 ? (
@@ -707,49 +704,49 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
                 <small style={{ color: '#94a3b8' }}>Everything on it has already been used or diverted</small>
               </div>
             ) : (<>
-            <div className="diversion-table-wrapper" style={{ boxShadow: '0 1px 3px rgba(0,0,0,0.04)' }}>
+            <div className="diversion-table-wrapper">
               <table className="diversion-table" style={{ tableLayout: 'fixed', width: '100%', minWidth: '640px' }}>
                 <thead>
-                  <tr style={{ background: '#f8fafc' }}>
+                  <tr>
                     {[
                       lotLabel,
-                      `Total Accepted (${unit})`,
-                      ...(diversionType === 'PARTIAL' ? [stage === 'PROCESS' ? 'Used in Final Calls' : 'Already Diverted'] : []),
-                      'Available Balance',
-                      'Diversion Qty Intended *',
-                      ...(diversionType === 'PARTIAL' ? ['Remaining Source Balance'] : []),
+                      `Total accepted (${unit})`,
+                      ...(diversionType === 'PARTIAL' ? [stage === 'PROCESS' ? 'Used in final calls' : 'Already diverted'] : []),
+                      'Available balance',
+                      'Qty to divert *',
+                      ...(diversionType === 'PARTIAL' ? ['Remaining source balance'] : []),
                     ].map((h) => (
-                      <th key={h} style={{ padding: '12px 16px', fontSize: '12.5px', fontWeight: '700', color: '#475569' }}>{h}</th>
+                      <th key={h} style={{ padding: '10px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {lineItems.map((item, idx) => (
-                    <tr key={lineKey(item)} style={{ background: idx % 2 === 0 ? '#ffffff' : '#fafbfc' }}>
-                      <td style={{ padding: '14px 16px', fontWeight: '600', color: '#1e293b', verticalAlign: 'middle' }}>{item.lotNo || item.batchNo || '-'}</td>
-                      <td style={{ padding: '14px 16px', fontWeight: '600', color: '#334155', verticalAlign: 'middle' }}>{item.acceptedQty}</td>
+                    <tr key={lineKey(item)}>
+                      <td style={{ padding: '12px 16px', fontWeight: 500, color: '#0f172a', verticalAlign: 'middle' }}>{item.lotNo || item.batchNo || '-'}</td>
+                      <td className="rp-div-num">{item.acceptedQty}</td>
                       {diversionType === 'PARTIAL' && (
-                        <td style={{ padding: '14px 16px', color: '#64748b', fontWeight: '500', verticalAlign: 'middle' }}>
+                        <td className="rp-div-num" style={{ color: '#64748b' }}>
                           {stage === 'PROCESS' ? (item.downstreamConsumedQty ?? 0) : (item.alreadyDivertedQty ?? 0)}
                         </td>
                       )}
-                      <td style={{ padding: '14px 16px', color: '#0284c7', fontWeight: '700', fontSize: '13.5px', verticalAlign: 'middle' }}>{item.availableBalanceQty}</td>
+                      <td className="rp-div-num" style={{ fontWeight: 500, color: '#0f172a' }}>{item.availableBalanceQty}</td>
                       <td style={{ padding: '10px 16px', verticalAlign: 'middle' }}>
                         <input type="number" step="1" min="0" max={item.availableBalanceQty} className="diversion-input"
-                          style={{ width: '100%', maxWidth: '135px', padding: '7px 12px', fontSize: '13px', fontWeight: '600', borderRadius: '7px', background: diversionType === 'COMPLETE' ? '#f8fafc' : '#ffffff', border: '1px solid #cbd5e1' }}
+                          style={{ width: '100%', maxWidth: '136px', height: '36px', padding: '0 12px', fontSize: '14px', borderRadius: '8px', textAlign: 'right', fontVariantNumeric: 'tabular-nums', background: diversionType === 'COMPLETE' ? '#f8fafc' : '#ffffff', border: '1px solid #cbd5e1' }}
                           value={item.diversionQty} disabled={diversionType === 'COMPLETE'} onChange={(e) => handleQtyChange(idx, e.target.value)} />
                       </td>
                       {diversionType === 'PARTIAL' && (
-                        <td style={{ padding: '14px 16px', fontWeight: '600', color: '#475569', verticalAlign: 'middle' }}>{item.remainingBalanceQty ?? item.availableBalanceQty}</td>
+                        <td className="rp-div-num" style={{ color: '#475569' }}>{item.remainingBalanceQty ?? item.availableBalanceQty}</td>
                       )}
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px', marginTop: '14px', padding: '10px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-              <span style={{ fontSize: '13.5px', color: '#64748b', fontWeight: '600' }}>Total Diversion Quantity:</span>
-              <span style={{ fontSize: '15px', fontWeight: '700', color: '#0284c7' }}>{calculateTotalDiversion().toLocaleString('en-IN')} {unit}</span>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'baseline', gap: '12px', marginTop: '12px', padding: '12px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+              <span style={{ fontSize: '13px', color: '#64748b' }}>Total to divert</span>
+              <span style={{ fontSize: '16px', fontWeight: 600, color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>{calculateTotalDiversion().toLocaleString('en-IN')} {unit}</span>
             </div>
             </>)}
           </div>
@@ -757,55 +754,56 @@ const RaiseRailpadDiversionModal = ({ initial, plantId, vendorCode, onClose, onS
 
         {/* Section 4: Railway Permission & Reason */}
         <div className="diversion-card">
-          <div className="diversion-card-title">4. Railway Permission & Reason</div>
+          <div className="diversion-card-title">4. Railway permission and reason</div>
           <div className="rp-div-grid-2">
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Reason for Diversion *</label>
-              <ModernSelect options={REASON_OPTIONS} value={reasonCode} placeholder="-- Select Reason for Diversion --" onChange={setReasonCode} />
+              <label className="diversion-form-label">Reason for diversion *</label>
+              <ModernSelect options={REASON_OPTIONS} value={reasonCode} placeholder="Select reason" onChange={setReasonCode} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Railway Approval Letter No. *</label>
-              <input className="diversion-input" placeholder="Letter Ref No." maxLength={100} value={railwayPermissionNo} onChange={(e) => setRailwayPermissionNo(e.target.value)} />
+              <label className="diversion-form-label">Railway approval letter no. *</label>
+              <input className="diversion-input" placeholder="Letter reference no." maxLength={100} value={railwayPermissionNo} onChange={(e) => setRailwayPermissionNo(e.target.value)} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Approval Date *</label>
+              <label className="diversion-form-label">Approval date *</label>
               <input type="date" className="diversion-input" max={new Date().toISOString().slice(0, 10)} value={railwayPermissionDate} onChange={(e) => setRailwayPermissionDate(e.target.value)} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label">Call Date *</label>
+              <label className="diversion-form-label">Call date *</label>
               <input type="date" className="diversion-input" value={callDate} onChange={(e) => setCallDate(e.target.value)} />
             </div>
             <div className="diversion-form-group">
-              <label className="diversion-form-label" htmlFor="rp-div-railway-doc">Railway Permission Letter (PDF) *</label>
+              <label className="diversion-form-label" htmlFor="rp-div-railway-doc">Railway permission letter (PDF) *</label>
               {/* Styled upload box (same height as the other fields); the native file input is hidden behind it */}
               <label htmlFor="rp-div-railway-doc" className={`rp-div-upload ${railwayDocUploading ? 'busy' : ''} ${railwayPermissionDocUrl && !railwayDocUploading ? 'done' : ''}`}>
                 <span className="rp-div-upload-btn">{railwayPermissionDocUrl ? 'Change' : 'Choose PDF'}</span>
                 <span className="rp-div-upload-name">
                   {railwayDocUploading ? `Uploading ${railwayDocFileName}…`
-                    : railwayPermissionDocUrl ? `✓ ${railwayDocFileName || 'Uploaded'}`
+                    : railwayPermissionDocUrl ? <><Check size={14} strokeWidth={1.5} aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }} />{railwayDocFileName || 'Uploaded'}</>
                       : 'No file chosen'}
                 </span>
               </label>
               <input id="rp-div-railway-doc" type="file" accept="application/pdf,.pdf" className="rp-div-file-hidden"
                 onChange={(e) => { handleFileUpload(e); e.target.value = ''; }} disabled={railwayDocUploading} />
-              <span className="rp-div-help">PDF only, max 5 MB · uploads as soon as you choose it</span>
+              <span className="rp-div-help">PDF only, up to 5 MB. It uploads as soon as you choose it</span>
             </div>
           </div>
           <div className="diversion-form-group" style={{ marginTop: '16px' }}>
-            <label className="diversion-form-label">Reason Details</label>
+            <label className="diversion-form-label">Reason details</label>
             <input className="diversion-input" placeholder="Short reason details" maxLength={500} value={reasonRemarks} onChange={(e) => setReasonRemarks(e.target.value)} />
           </div>
           <div className="diversion-form-group" style={{ marginTop: '16px' }}>
-            <label className="diversion-form-label">Remarks / Justification</label>
-            <textarea className="diversion-textarea" rows="2" maxLength={1000} placeholder="Enter detailed justification..." value={vendorRemarks} onChange={(e) => setVendorRemarks(e.target.value)} />
+            <label className="diversion-form-label">Remarks / justification</label>
+            <textarea className="diversion-textarea" rows="2" maxLength={1000} placeholder="Why this material should move to the target PO" value={vendorRemarks} onChange={(e) => setVendorRemarks(e.target.value)} />
           </div>
         </div>
 
         {/* Actions */}
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '24px', flexWrap: 'wrap' }}>
           <button type="button" className="diversion-tab-btn" onClick={onClose} disabled={isLoading}>Cancel</button>
-          <button type="button" className="diversion-btn-primary" style={{ background: '#0284c7', color: '#ffffff' }} onClick={handleSubmit} disabled={isLoading || railwayDocUploading}>
-            {railwayDocUploading ? 'Uploading document…' : isLoading ? 'Submitting...' : isEditMode ? 'Update Request' : 'Submit to Controlling Manager'}
+          <button type="button" className="diversion-btn-primary" onClick={handleSubmit} disabled={isLoading || railwayDocUploading}>
+            {(isLoading || railwayDocUploading) && <span className="rp-div-spinner" aria-hidden="true" />}
+            {railwayDocUploading ? 'Uploading document…' : isLoading ? 'Submitting…' : isEditMode ? 'Update request' : 'Submit to controlling manager'}
           </button>
         </div>
       </div>

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import SyncPOModal from './SyncPOModal';
 
 /**
@@ -13,34 +14,34 @@ const SyncPOButton = ({ onSuccess, onError, vendorCode, plantId }) => {
         if (onSuccess) onSuccess(result);
     };
 
+    // Primary action: solid accent, line icon, sentence case (FRONTEND_DESIGN_RULES §1.2 / §1.4 / §1.9)
     const buttonStyle = {
-        padding: '10px 20px',
-        borderRadius: '12px',
+        height: '40px',
+        padding: '0 16px',
+        borderRadius: '8px',
         fontSize: '13px',
-        fontWeight: '700',
-        border: 'none',
+        fontWeight: 600,
+        border: '1px solid #2563eb',
         cursor: 'pointer',
-        transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-        display: 'flex',
+        display: 'inline-flex',
         alignItems: 'center',
-        gap: '10px',
+        gap: '8px',
         color: '#fff',
-        boxShadow: '0 4px 12px rgba(33, 128, 141, 0.3)',
-        background: 'linear-gradient(135deg, #21808d, #0d3b3f)',
-        outline: 'none',
-        whiteSpace: 'nowrap',
-        height: '40px'
+        background: '#2563eb',
+        whiteSpace: 'nowrap'
     };
 
     return (
         <>
-            <button 
-                onClick={() => setIsModalOpen(true)} 
+            <button
+                type="button"
+                className="sync-btn"
+                onClick={() => setIsModalOpen(true)}
                 style={buttonStyle}
-                title="sync PO"
+                title="Fetch the latest POs from IREPS"
             >
-                <span style={{ fontSize: '18px' }}>🔄</span>
-                <span style={{ whiteSpace: 'nowrap' }}>SYNC PO</span>
+                <RefreshCw size={16} strokeWidth={1.5} aria-hidden="true" />
+                <span>Sync PO</span>
             </button>
 
             <SyncPOModal 
@@ -53,14 +54,11 @@ const SyncPOButton = ({ onSuccess, onError, vendorCode, plantId }) => {
 
             <style>
                 {`
-                    .sync-btn:hover {
-                        transform: translateY(-2px);
-                        filter: brightness(1.1);
-                        box-shadow: 0 6px 16px rgba(33, 128, 141, 0.4);
-                    }
-                    .sync-btn:active {
-                        transform: translateY(0);
-                    }
+                    .sync-btn { transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), transform 100ms cubic-bezier(0.2, 0, 0, 1); }
+                    .sync-btn:hover { background: #1d4ed8 !important; border-color: #1d4ed8 !important; }
+                    .sync-btn:active { transform: scale(0.98); }
+                    .sync-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25); }
+                    @media (prefers-reduced-motion: reduce) { .sync-btn { transition: none; } .sync-btn:active { transform: none; } }
                 `}
             </style>
         </>

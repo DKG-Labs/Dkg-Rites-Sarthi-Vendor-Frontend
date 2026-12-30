@@ -10,6 +10,7 @@ import {
     FileText, ChevronRight, ChevronLeft, ChevronsLeft, ChevronsRight, Loader2,
     Copy, Check, Mail, Info, ArrowRight, ShieldAlert, ExternalLink
 } from 'lucide-react';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const PaymentDetailsDashboard = ({ plantId, vendorCode, vendorName }) => {
     const [copiedField, setCopiedField] = useState(null);
@@ -771,7 +772,8 @@ const PaymentDetailsDashboard = ({ plantId, vendorCode, vendorName }) => {
 
                         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                             <span style={{ fontSize: '12px', color: '#94a3b8' }}>Per page:</span>
-                            <select
+                            <SelectMenu
+                                width="112px"
                                 value={pageSize}
                                 onChange={(e) => setPageSize(Number(e.target.value))}
                                 style={{
@@ -790,7 +792,7 @@ const PaymentDetailsDashboard = ({ plantId, vendorCode, vendorName }) => {
                                 <option value={10}>10</option>
                                 <option value={20}>20</option>
                                 <option value={50}>50</option>
-                            </select>
+                            </SelectMenu>
                         </div>
                     </div>
 

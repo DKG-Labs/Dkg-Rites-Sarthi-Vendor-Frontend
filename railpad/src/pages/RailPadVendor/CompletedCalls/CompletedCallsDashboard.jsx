@@ -18,6 +18,8 @@ import { getRailpadAuthToken } from '../../../utils/railpadAnnexureGenerator';
 import { API_BASE_URL } from '../../../services/config';
 import { downloadMergedIcAndCorrectionSlip } from '../../../services/correctionSlipService';
 import RailpadCompletedCallDetailsView from '../../../components/RailpadCompletedCallDetailsView';
+import SelectMenu from '../../../components/common/SelectMenu';
+import EmptyState from '../../../components/common/EmptyState';
 
 const getCallStatusInfo = (statusStr, actionStr) => {
     const rawStatus = String(statusStr || '').toUpperCase().trim();
@@ -578,82 +580,90 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
 
     return (
         <div className="fade-in">
+            <style>{`
+                .cc-table tbody tr { transition: background-color 150ms cubic-bezier(0.2,0,0,1); }
+                .cc-table tbody tr:hover { background: #f8fafc; }
+                .cc-view-btn { min-height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a;
+                  font-size: 13px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+                  transition: background-color 150ms cubic-bezier(0.2,0,0,1), border-color 150ms cubic-bezier(0.2,0,0,1), transform 150ms cubic-bezier(0.2,0,0,1); }
+                .cc-view-btn:hover { background: #f8fafc; border-color: #cbd5e1; }
+                .cc-action-card { border: 1px solid #e2e8f0; transition: border-color 150ms cubic-bezier(0.2,0,0,1), background-color 150ms cubic-bezier(0.2,0,0,1), transform 150ms cubic-bezier(0.2,0,0,1); }
+                .cc-action-card:hover { border-color: #cbd5e1; background: #f8fafc !important; }
+                .cc-view-btn:active, .cc-action-card:active { transform: scale(.98); }
+                .cc-view-btn:focus-visible, .cc-action-card:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+                .cc-search input:focus-visible { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); }
+                @media (max-width: 640px) { .cc-search, .cc-search input { width: 100% !important; } }
+                @media (prefers-reduced-motion: reduce) { .cc-table tbody tr, .cc-view-btn, .cc-action-card { transition: none; } }
+            `}</style>
             {/* Toast Notification */}
             {toast && (
                 <div style={{
                     position: 'fixed', top: 20, right: 24, zIndex: 11000,
-                    padding: '12px 20px', borderRadius: 10,
-                    color: '#fff', fontWeight: 600, fontSize: 13,
-                    display: 'flex', alignItems: 'center', gap: 10,
-                    boxShadow: '0 10px 25px -5px rgba(0,0,0,0.2)',
-                    background: toast.type === 'success' ? '#059669' : (toast.type === 'error' ? '#dc2626' : (toast.type === 'warning' ? '#d97706' : '#2563eb')),
-                    animation: 'slideIn 0.3s ease'
-                }}>
-                    {toast.type === 'success' && <CheckCircle2 size={18} />}
-                    {toast.type === 'error' && <AlertCircle size={18} />}
-                    {toast.type === 'warning' && <AlertCircle size={18} />}
-                    {toast.type === 'info' && <Info size={18} />}
+                    padding: '12px 16px', borderRadius: 12, width: 'min(420px, calc(100vw - 48px))', boxSizing: 'border-box',
+                    background: '#fff', border: '1px solid #e2e8f0', color: '#1e293b', fontSize: 14,
+                    display: 'flex', alignItems: 'flex-start', gap: 12,
+                    boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)'
+                }} role="status">
+                    {toast.type === 'success' && <CheckCircle2 size={18} strokeWidth={1.5} style={{ color: '#16a34a', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
+                    {toast.type === 'error' && <AlertCircle size={18} strokeWidth={1.5} style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
+                    {toast.type === 'warning' && <AlertCircle size={18} strokeWidth={1.5} style={{ color: '#d97706', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
+                    {toast.type === 'info' && <Info size={18} strokeWidth={1.5} style={{ color: '#2563eb', flexShrink: 0, marginTop: 1 }} aria-hidden="true" />}
                     <span>{toast.message}</span>
                 </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap', marginBottom: '16px' }}>
                 <div>
-                    <h2 style={{ fontSize: '24px', fontWeight: 900, color: '#0f172a', margin: 0 }}>Completed Calls</h2>
-                    <p style={{ color: '#64748b', fontSize: '14px', marginTop: '4px' }}>View and manage your completed inspection requests and download certificates</p>
+                    <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#0f172a', margin: 0 }}>Completed Calls</h2>
+                    <p style={{ color: '#64748b', fontSize: '13px', margin: '4px 0 0' }}>Finished inspections, with their certificates and documents to download</p>
                 </div>
 
-                <div style={{ position: 'relative' }}>
-                    <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8' }} size={18} />
+                <div className="cc-search" style={{ position: 'relative' }}>
+                    <Search style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', pointerEvents: 'none' }} size={16} strokeWidth={1.5} aria-hidden="true" />
                     <input
-                        type="text"
-                        placeholder="Search Call No / PO No / IC / Drawing..."
+                        type="search"
+                        aria-label="Search calls"
+                        placeholder="Call no., PO no., IC or drawing"
                         value={search}
                         onChange={(e) => {
                             setSearch(e.target.value);
                             setPage(0);
                         }}
                         style={{
-                            padding: '12px 12px 12px 40px',
-                            borderRadius: '12px',
-                            border: '1px solid #e2e8f0',
-                            width: '300px',
-                            fontSize: '14px',
-                            outline: 'none',
-                            transition: 'all 0.2s',
-                            boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
+                            height: '40px', padding: '0 12px 0 36px', boxSizing: 'border-box',
+                            borderRadius: '8px', border: '1px solid #e2e8f0', background: '#fff',
+                            width: '320px', maxWidth: '100%', fontSize: '14px'
                         }}
-                        onFocus={(e) => e.target.style.borderColor = '#3b82f6'}
-                        onBlur={(e) => e.target.style.borderColor = '#e2e8f0'}
                     />
                 </div>
             </div>
 
             {error ? (
-                <div style={{ padding: '40px', textAlign: 'center', background: '#fef2f2', borderRadius: '16px', border: '1px solid #fee2e2', color: '#991b1b' }}>
-                    <AlertCircle style={{ marginBottom: '12px' }} size={48} />
-                    <h3 style={{ margin: 0, fontWeight: 800 }}>Error</h3>
-                    <p>{error}</p>
-                    <button onClick={fetchCalls} style={{ marginTop: '16px', padding: '8px 24px', borderRadius: '8px', background: '#991b1b', color: '#fff', border: 'none', fontWeight: 700, cursor: 'pointer' }}>Retry</button>
+                <div role="alert" style={{ padding: '32px 16px', textAlign: 'center', background: '#fff', borderRadius: '12px', border: '1px solid #fecaca', color: '#475569' }}>
+                    <AlertCircle style={{ marginBottom: '8px', color: '#dc2626' }} size={24} strokeWidth={1.5} aria-hidden="true" />
+                    <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 600, color: '#0f172a' }}>Could not load your calls</h3>
+                    <p style={{ margin: '4px 0 0', fontSize: '13px' }}>{error}</p>
+                    <button type="button" className="btn-secondary" onClick={fetchCalls} style={{ marginTop: '16px' }}>Try again</button>
                 </div>
             ) : filteredCalls.length === 0 ? (
-                <div style={{ padding: '100px 0', textAlign: 'center', background: '#fff', borderRadius: '24px', border: '1px dashed #e2e8f0', color: '#94a3b8' }}>
-                    <div style={{ marginBottom: '16px' }}><ClipboardList size={64} opacity={0.2} /></div>
-                    <h3 style={{ margin: 0, color: '#1e293b' }}>No completed inspection calls found</h3>
-                    <p style={{ marginTop: '4px' }}>{search ? "No calls match your search criteria." : "Completed inspection calls and certificates will appear here."}</p>
+                <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                    <EmptyState icon={ClipboardList}
+                        title={search ? 'No calls match your search' : 'No completed calls yet'}
+                        hint={search ? 'Try another call, PO, IC or drawing number' : 'Calls appear here once their inspection is finished'} />
                 </div>
             ) : (
-                <div style={{ background: '#fff', borderRadius: '24px', border: '1px solid #e2e8f0', overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)' }}>
-                    <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
+                <div style={{ background: '#fff', borderRadius: '12px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
+                    <div style={{ overflowX: 'auto' }}>
+                    <table className="cc-table" style={{ width: '100%', minWidth: '980px', borderCollapse: 'collapse', textAlign: 'left' }}>
                         <thead>
                             <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Call Details</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>PO Reference</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Item Details</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Quantity Accepted</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>IC Number & IC Date</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Status</th>
-                                <th style={{ padding: '16px 20px', fontSize: '12px', fontWeight: 800, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', textAlign: 'right' }}>Action</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>Call</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>PO Reference</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>Item</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>Accepted qty</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>IC no. and date</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b' }}>Status</th>
+                                <th style={{ padding: '12px 16px', fontSize: '12px', fontWeight: 500, color: '#64748b', textAlign: 'right' }}>Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -666,69 +676,63 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                 const icDt = !isWithdrawnOrRejected ? (call.icDate || call.certificateDate || (icNum ? (call.updatedAt || call.inspectionDate || call.callDate || call.createdAt) : null)) : null;
 
                                 return (
-                                    <tr key={call.id || idx} style={{ borderBottom: idx === paginatedCalls.length - 1 ? 'none' : '1px solid #f1f5f9', transition: 'background 0.2s' }} onMouseEnter={(e) => e.currentTarget.style.background = '#fcfdfe'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
-                                        <td style={{ padding: '16px 20px' }}>
+                                    <tr key={call.id || idx} style={{ borderBottom: idx === paginatedCalls.length - 1 ? 'none' : '1px solid #f1f5f9' }}>
+                                        <td style={{ padding: '16px' }}>
                                             <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                                                <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: '#eff6ff', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                    <FileText size={20} />
+                                                <div style={{ width: '32px', height: '32px', borderRadius: '8px', background: '#f1f5f9', color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                                    <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '14px' }}>{call.callNo || 'N/A'}</div>
+                                                    <div style={{ fontWeight: 500, color: '#0f172a', fontSize: '14px', whiteSpace: 'nowrap' }}>{call.callNo || 'N/A'}</div>
                                                     <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
                                                         {formatDateDDMMYY(call.inspectionDate || call.callDate || call.createdAt)}
                                                     </div>
                                                 </div>
                                             </div>
                                         </td>
-                                        <td style={{ padding: '16px 20px' }}>
-                                            <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>
+                                        <td style={{ padding: '16px' }}>
+                                            <div style={{ color: '#334155', fontSize: '13px', fontVariantNumeric: 'tabular-nums' }}>
                                                 {formatPoSrNo(call, true)}
                                             </div>
                                         </td>
-                                        <td style={{ padding: '16px 20px' }}>
-                                            <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>{call.railPadType || call.itemDescription || 'Rail Pad'}</div>
+                                        <td style={{ padding: '16px' }}>
+                                            <div style={{ fontWeight: 500, color: '#0f172a', fontSize: '13px', whiteSpace: 'nowrap' }}>{call.railPadType || call.itemDescription || 'Rail Pad'}</div>
                                         </td>
-                                        <td style={{ padding: '16px 20px' }}>
-                                            <div style={{ fontWeight: 800, color: '#15803d', fontSize: '13px' }}>
-                                                {Number(acceptedVal).toLocaleString()} ({getCallUom(call)})
+                                        <td style={{ padding: '16px' }}>
+                                            <div style={{ fontWeight: 500, color: '#0f172a', fontSize: '13px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                                                {Number(acceptedVal).toLocaleString()} <span style={{ color: '#64748b', fontWeight: 400 }}>{getCallUom(call)}</span>
                                             </div>
                                         </td>
-                                        <td style={{ padding: '16px 20px' }}>
+                                        <td style={{ padding: '16px' }}>
                                             {icNum ? (
                                                 <div>
-                                                    <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>{icNum}</div>
+                                                    <div style={{ fontWeight: 500, color: '#0f172a', fontSize: '13px', whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{icNum}</div>
                                                     {icDt && (
-                                                        <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
+                                                        <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
                                                             {formatDateDDMMYY(icDt)}
                                                         </div>
                                                     )}
                                                 </div>
                                             ) : (
-                                                <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: 600 }}>-</span>
+                                                <span style={{ color: '#94a3b8', fontSize: '13px' }}>—</span>
                                             )}
                                         </td>
-                                        <td style={{ padding: '16px 20px' }}>
+                                        <td style={{ padding: '16px' }}>
                                             <div style={{
                                                 display: 'inline-flex', alignItems: 'center', gap: '6px',
-                                                padding: '5px 12px', borderRadius: '20px', fontSize: '11px', fontWeight: 800,
-                                                background: statusInfo.bg, color: statusInfo.color, border: `1px solid ${statusInfo.border}`
+                                                padding: '2px 10px', borderRadius: '999px', fontSize: '12px', fontWeight: 500, whiteSpace: 'nowrap',
+                                                background: statusInfo.bg, color: statusInfo.color
                                             }}>
                                                 {statusInfo.icon} {statusInfo.label}
                                             </div>
                                         </td>
-                                        <td style={{ padding: '16px 20px', textAlign: 'right' }}>
+                                        <td style={{ padding: '16px', textAlign: 'right' }}>
                                             <button
                                                 onClick={() => handleOpenActions(call)}
-                                                style={{
-                                                    padding: '8px 16px', borderRadius: '8px', border: '1px solid #e2e8f0',
-                                                    background: '#fff', color: '#1e293b', fontSize: '13px', fontWeight: 700,
-                                                    cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px',
-                                                    transition: 'all 0.2s', boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
-                                                }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.background = '#f8fafc'; e.currentTarget.style.borderColor = '#cbd5e1'; }}
-                                                onMouseLeave={(e) => { e.currentTarget.style.background = '#fff'; e.currentTarget.style.borderColor = '#e2e8f0'; }}
+                                                type="button"
+                                                className="cc-view-btn"
                                             >
-                                                <Eye size={16} /> View Actions
+                                                <Eye size={16} strokeWidth={1.5} aria-hidden="true" /> View
                                             </button>
                                         </td>
                                     </tr>
@@ -736,6 +740,7 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                             })}
                         </tbody>
                     </table>
+                    </div>
 
                     {/* Pagination Controls */}
                     {totalElements > 0 && (
@@ -752,7 +757,8 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                                     <label htmlFor="pageSize" style={{ fontSize: '13px', color: '#64748b', whiteSpace: 'nowrap', fontWeight: 600 }}>Rows per page:</label>
-                                    <select
+                                    <SelectMenu
+                                        width="96px"
                                         id="pageSize"
                                         value={size}
                                         onChange={(e) => {
@@ -769,7 +775,7 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                         {[5, 10, 15, 20, 25].map(opt => (
                                             <option key={opt} value={opt}>{opt}</option>
                                         ))}
-                                    </select>
+                                    </SelectMenu>
                                 </div>
                             </div>
                             <div style={{ display: 'flex', gap: '8px' }}>
@@ -816,28 +822,19 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                         title={tooltip}
                         style={{
                             display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px',
-                            padding: '20px 10px', background: `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`,
-                            border: `1px solid ${colors.border}`, borderRadius: '16px',
-                            cursor: cardLoading ? 'wait' : 'pointer', transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                            width: '100%', minHeight: '116px'
+                            padding: '16px 12px', background: '#fff',
+                            borderRadius: '12px', cursor: cardLoading ? 'wait' : 'pointer',
+                            width: '100%', minHeight: '104px'
                         }}
-                        onMouseEnter={(e) => {
-                            e.currentTarget.style.transform = 'translateY(-3px)';
-                            e.currentTarget.style.boxShadow = `0 10px 25px -5px ${colors.shadow1}, 0 8px 10px -6px ${colors.shadow2}`;
-                        }}
-                        onMouseLeave={(e) => {
-                            e.currentTarget.style.transform = 'translateY(0)';
-                            e.currentTarget.style.boxShadow = 'none';
-                        }}
+                        className="cc-action-card"
                     >
                         <div style={{
-                            background: 'white', padding: '10px', borderRadius: '50%',
-                            boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.08)', color: colors.iconColor,
+                            background: colors.bg1, padding: '10px', borderRadius: '50%', color: colors.iconColor,
                             display: 'flex', alignItems: 'center', justifyContent: 'center'
                         }}>
                             {cardLoading ? <Loader2 size={20} className="animate-spin" /> : icon}
                         </div>
-                        <span style={{ fontWeight: '700', color: colors.textColor, fontSize: '13px', textAlign: 'center', lineHeight: 1.25 }}>
+                        <span style={{ fontWeight: 500, color: '#0f172a', fontSize: '13px', textAlign: 'center', lineHeight: 1.3 }}>
                             {title}
                         </span>
                     </button>
@@ -859,15 +856,15 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                             {/* Modal Header */}
                             <div style={{
                                 padding: '18px 24px',
-                                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                                background: '#fff',
                                 borderBottom: '1px solid #e2e8f0',
                                 display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0
                             }}>
-                                <h3 style={{ margin: 0, fontSize: '1.2rem', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                    <span style={{ color: '#0ea5e9' }}>📋</span> Inspection Call Details - <span style={{ color: '#334155' }}>{selectedCall.callNo}</span>
+                                <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 600, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                                    <ClipboardList size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0 }} /> Call {selectedCall.callNo}
                                 </h3>
-                                <button onClick={() => { setIsActionsModalOpen(false); setShowCallDetails(false); }} style={{
-                                    background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '50%',
+                                <button type="button" aria-label="Close" onClick={() => { setIsActionsModalOpen(false); setShowCallDetails(false); }} style={{
+                                    background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '8px',
                                     width: '32px', height: '32px', display: 'flex', alignItems: 'center',
                                     justifyContent: 'center', cursor: 'pointer', color: '#64748b', transition: 'all 0.2s'
                                 }}>
@@ -889,9 +886,8 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                     <>
                                         {/* Top 6-field Symmetrical Summary Box */}
                                         <div style={{
-                                            background: 'linear-gradient(to right, #ffffff, #f8fafc)',
+                                            background: '#f8fafc',
                                             border: '1px solid #e2e8f0',
-                                            borderLeft: '4px solid #0ea5e9',
                                             borderRadius: '12px',
                                             padding: '20px',
                                             marginBottom: '20px',
@@ -899,23 +895,23 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                         }}>
                                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '20px' }}>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>CALL NUMBER</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>CALL NUMBER</div>
                                                     <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{selectedCall.callNo || '-'}</div>
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>PO NUMBER</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>PO NUMBER</div>
                                                     <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{formatPoSrNo(selectedCall, false)}</div>
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>IC NUMBER</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>IC NUMBER</div>
                                                     <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{icNumberVal}</div>
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>COMPLETION DATE</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>COMPLETION DATE</div>
                                                     <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>{formatDateDDMMYY(selectedCall.icDate || selectedCall.updatedAt || selectedCall.inspectionDate)}</div>
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>STATUS</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>STATUS</div>
                                                     <span style={{
                                                         display: 'inline-flex', alignItems: 'center', gap: '6px',
                                                         background: modalStatus.bg, color: modalStatus.color, border: `1px solid ${modalStatus.border}`,
@@ -925,7 +921,7 @@ const CompletedCallsDashboard = ({ vendorCode, plantId }) => {
                                                     </span>
                                                 </div>
                                                 <div>
-                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '4px' }}>QTY OFFERED / ACCEPTED</div>
+                                                    <div style={{ fontSize: '11px', fontWeight: 700, color: '#64748b', marginBottom: '4px' }}>QTY OFFERED / ACCEPTED</div>
                                                     <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
                                                         {Number(selectedCall.offeredQty ?? selectedCall.totalQty ?? selectedCall.orderedQty ?? 0).toLocaleString()} / {Number(selectedCall.acceptedQty ?? selectedCall.qtyAcceptedTillNow ?? selectedCall.totalQty ?? 0).toLocaleString()} <span style={{ fontSize: '12.5px', fontWeight: 600, color: '#64748b' }}>({getCallUom(selectedCall)})</span>
                                                     </div>

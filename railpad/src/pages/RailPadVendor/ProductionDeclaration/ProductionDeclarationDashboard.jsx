@@ -4,6 +4,7 @@ import { productionDeclarationService } from '../../../services/productionDeclar
 import poAssignedService from '../../../services/poAssignedService';
 import { API_CONFIG } from '../../../services/config';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const PRODUCT_TYPES = [
     "6.00mm GRSP",
@@ -1311,10 +1312,10 @@ const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode })
                                     </div>
                                     <div className="form-group">
                                         <label className="form-label">Shift</label>
-                                        <select className="form-select" value={formData.shift} onChange={(e) => setFormData({...formData, shift: e.target.value})} required disabled={isReadOnly}>
+                                        <SelectMenu className="form-select" value={formData.shift} onChange={(e) => setFormData({...formData, shift: e.target.value})} required disabled={isReadOnly}>
                                             <option value="">Select Shift</option>
                                             {SHIFTS.map(s => <option key={s} value={s}>{s}</option>)}
-                                        </select>
+                                        </SelectMenu>
                                     </div>
                                     <div className="form-group">
                                          <label className="form-label">Production Line ID</label>
@@ -1368,21 +1369,21 @@ const ProductionDeclarationDashboard = ({ plantId, vendorCode: propVendorCode })
                                             <div className="form-grid" style={{ gridTemplateColumns: isNCRGRSP(block.productType) ? '1fr 1fr' : '2fr 2fr 1.5fr', gap: '24px', marginBottom: 0, flex: 1 }}>
                                                 <div className="form-group">
                                                     <label className="form-label">Product Type</label>
-                                                    <select className="form-select" value={block.productType} onChange={(e) => {
+                                                    <SelectMenu className="form-select" value={block.productType} onChange={(e) => {
                                                         handleBlockChange(block.id, 'productType', e.target.value);
                                                         handleBlockChange(block.id, 'drawingNo', '');
                                                     }} required disabled={isReadOnly}>
                                                         <option value="">Select Product</option>
                                                         {productTypeOptions.map(p => <option key={p} value={p}>{p}</option>)}
-                                                    </select>
+                                                    </SelectMenu>
                                                 </div>
                                                 {!isNCRGRSP(block.productType) && (
                                                     <div className="form-group">
                                                         <label className="form-label">Drawing No</label>
-                                                        <select className="form-select" value={block.drawingNo} onChange={(e) => handleBlockChange(block.id, 'drawingNo', e.target.value)} disabled={isReadOnly || !block.productType}>
+                                                        <SelectMenu className="form-select" value={block.drawingNo} onChange={(e) => handleBlockChange(block.id, 'drawingNo', e.target.value)} disabled={isReadOnly || !block.productType}>
                                                             <option value="">Select Drawing</option>
                                                             {(drawingNumbers[block.productType] || []).map(d => <option key={d} value={d}>{d}</option>)}
-                                                        </select>
+                                                        </SelectMenu>
                                                     </div>
                                                 )}
                                              </div>

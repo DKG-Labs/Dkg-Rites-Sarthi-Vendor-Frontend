@@ -1,6 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import diversionService, { diversionErrorMessage } from '../../../services/diversionService';
 import RaiseRailpadDiversionModal from './RaiseRailpadDiversionModal';
+import { Plus, Search, CheckCircle2, AlertCircle } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
+import SelectMenu from '../../../components/common/SelectMenu';
 import './MaterialDiversion.css';
 
 /*
@@ -26,7 +30,14 @@ const RETURNED = ['CM_RETURN_DIVERSION', 'SBU_HEAD_RETURN_DIVERSION'];
 const fmtQty = (v) => (v == null ? '-' : Number(v).toLocaleString('en-IN'));
 const fmtDate = (d) => (d ? String(d).slice(0, 10).split('-').reverse().join('-') : '-');
 
-const Toast = ({ toast }) => (toast ? <div className={`md-toast ${toast.type}`}>{toast.msg}</div> : null);
+const Toast = ({ toast }) => (toast ? (
+  <div className={`md-toast ${toast.type}`} role="status">
+    {toast.type === 'error'
+      ? <AlertCircle size={18} strokeWidth={1.5} aria-hidden="true" className="md-toast-icon" />
+      : <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" className="md-toast-icon" />}
+    <span>{toast.msg}</span>
+  </div>
+) : null);
 
 const fmtDateTime = (d) => {
   if (!d) return '-';
@@ -213,10 +224,10 @@ const MaterialDiversionPage = ({ plantId, vendorCode }) => {
   }, [requests, search, statusFilter]);
 
   const stats = [
-    { label: 'Total Requests', value: requests.length, tone: 'blue' },
-    { label: 'Under Review', value: counts.pending, tone: 'amber' },
-    { label: 'Returned', value: counts.returned, tone: 'red' },
-    { label: 'Approved / Basket', value: counts.approved, tone: 'green' },
+    { label: 'Total requests', value: requests.length },
+    { label: 'Under review', value: counts.pending, dot: '#f59e0b' },
+    { label: 'Returned', value: counts.returned, dot: '#dc2626' },
+    { label: 'Approved / in basket', value: counts.approved, dot: '#16a34a' },
   ];
 
   return (
@@ -224,53 +235,56 @@ const MaterialDiversionPage = ({ plantId, vendorCode }) => {
       {/* Header */}
       <div className="md-hero">
         <div className="md-hero-text">
-          <div className="md-hero-title">
-            <span className="md-hero-icon" aria-hidden="true">⇄</span>
-            <h2>Rail Pad Material Diversion &amp; PO Reallocation</h2>
-          </div>
-          <p>Transfer inspected &amp; accepted material from the original PO to a target PO without duplicate testing</p>
+          <h2>Material Diversion</h2>
+          <p>Move inspected and accepted material from its original PO to a target PO, without testing it again</p>
         </div>
         <button type="button" className="md-hero-btn" onClick={() => setFormFor({})}>
-          <span aria-hidden="true">+</span> Raise Diversion Request
+          <Plus size={16} strokeWidth={1.5} aria-hidden="true" /> Raise diversion request
         </button>
       </div>
 
       {/* Stats */}
       <div className="md-stats">
         {stats.map((s) => (
-          <div key={s.label} className={`md-stat ${s.tone}`}>
-            <span className="md-stat-num">{loading ? '–' : s.value}</span>
-            <span className="md-stat-label">{s.label}</span>
+          <div key={s.label} className="md-stat">
+            <span className="md-stat-label">
+              {s.dot && <span className="md-stat-dot" style={{ background: s.dot }} aria-hidden="true" />}
+              {s.label}
+            </span>
+            {loading ? <span className="md-stat-skel" aria-hidden="true" /> : <span className="md-stat-num">{s.value}</span>}
           </div>
         ))}
       </div>
 
       {/* Tabs */}
-      <div className="md-pilltabs" role="tablist">
-        <button type="button" className={tab === 'requests' ? 'active' : ''} onClick={() => setTab('requests')}>Diversion Requests ({requests.length})</button>
-        <button type="button" className={tab === 'basket' ? 'active' : ''} onClick={() => setTab('basket')}>Material Basket ({basket.length})</button>
+      <div className="seg" role="tablist" aria-label="View"
+        style={{ '--seg-count': 2, '--seg-index': tab === 'basket' ? 1 : 0 }}>
+        <span className="seg-pill" aria-hidden="true" />
+        {[['requests', 'Diversion requests', requests.length], ['basket', 'Material basket', basket.length]].map(([id, label, count]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id}
+            className={`seg-btn${tab === id ? ' is-active' : ''}`} onClick={() => setTab(id)}>
+            {label}
+            <span className="seg-count">{count}</span>
+          </button>
+        ))}
       </div>
 
       {tab === 'requests' && (
         <div className="md-card">
           <div className="md-toolbar">
             <div className="md-search">
-              <span aria-hidden="true">🔍</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by request no., IC, PO, permission no..." />
+              <Search size={16} strokeWidth={1.5} aria-hidden="true" className="md-search-icon" />
+              <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Request no., IC, PO or permission no." aria-label="Search requests" />
             </div>
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-              {statusOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-            </select>
+            <SelectMenu options={statusOptions} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} ariaLabel="Status" width="200px" />
             <span className="md-count">{filteredRequests.length} of {requests.length} records</span>
           </div>
           {loading ? (
-            <div className="md-empty-state"><div className="md-empty-icon">⏳</div>Loading diversion requests...</div>
+            <EmptyState loading />
           ) : filteredRequests.length === 0 ? (
-            <div className="md-empty-state">
-              <div className="md-empty-icon">📋</div>
-              <strong>{requests.length === 0 ? 'No diversion requests raised yet' : 'No results match your search'}</strong>
-              {requests.length === 0 && <div>Click <strong>+ Raise Diversion Request</strong> to create one.</div>}
-            </div>
+            <EmptyState
+              title={requests.length === 0 ? 'No diversion requests yet' : 'No requests match your search'}
+              hint={requests.length === 0 ? 'Use Raise diversion request to create one' : 'Try another number or clear the status filter'} />
           ) : (
         <div className="md-table-wrap">
           <table className="md-table">
@@ -291,7 +305,7 @@ const MaterialDiversionPage = ({ plantId, vendorCode }) => {
                     <td className="md-ic">{r.divertedCallNo || '—'}</td>
                     <td className="md-actions">
                       {/* Same as ERC: one button; Edit / Resubmit / Delete / Letter are inside the details */}
-                      <button type="button" className="md-link" onClick={() => setDetailFor(r)}>View Details</button>
+                      <button type="button" className="md-link" onClick={() => setDetailFor(r)}>View details</button>
                     </td>
                   </tr>
                 );
@@ -306,13 +320,13 @@ const MaterialDiversionPage = ({ plantId, vendorCode }) => {
       {tab === 'basket' && (
         <div className="md-card">
           <div className="md-card-head">
-            <strong>Available Diverted Material Basket</strong>
-            <span>Material approved by CM / SBU Head — ready for Diverted calls on the target PO · Quantities in Nos. (Sets for NCRGRSP)</span>
+            <strong>Diverted material basket</strong>
+            <span>Approved by CM / SBU Head and ready for diverted calls on the target PO. Quantities in Nos. (sets for NCRGRSP)</span>
           </div>
           {loading ? (
-            <div className="md-empty-state">Loading basket ledger...</div>
+            <EmptyState loading />
           ) : basket.length === 0 ? (
-            <div className="md-empty-state"><div className="md-empty-icon">🧺</div><strong>No items in the diverted material basket currently.</strong></div>
+            <EmptyState title="The basket is empty" hint="Material appears here once a diversion request is approved" />
           ) : (
         <div className="md-table-wrap">
           <table className="md-table">
@@ -360,18 +374,15 @@ const MaterialDiversionPage = ({ plantId, vendorCode }) => {
           onDelete={(r) => { setDetailFor(null); setConfirmDelete(r); }}
         />
       )}
-      {confirmDelete && (
-        <div className="md-overlay" role="dialog" aria-modal="true">
-          <div className="md-modal md-confirm">
-            <div className="md-modal-head"><h3>Delete Diversion Request?</h3></div>
-            <div className="md-modal-body"><p className="md-note">Request <strong>{confirmDelete.requestNo}</strong> will be deleted. This cannot be undone.</p></div>
-            <div className="md-modal-foot">
-              <button type="button" className="md-btn light" onClick={() => setConfirmDelete(null)}>Cancel</button>
-              <button type="button" className="md-btn danger" onClick={() => { const r = confirmDelete; setConfirmDelete(null); act(r.id, () => diversionService.remove(r.id), 'Request deleted'); }}>Delete</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        open={!!confirmDelete}
+        title="Delete this diversion request?"
+        message={confirmDelete ? `Request ${confirmDelete.requestNo} will be deleted. This cannot be undone.` : ''}
+        confirmLabel="Delete request"
+        tone="danger"
+        onConfirm={() => { const r = confirmDelete; setConfirmDelete(null); act(r.id, () => diversionService.remove(r.id), 'Request deleted'); }}
+        onCancel={() => setConfirmDelete(null)}
+      />
       <Toast toast={toast} />
     </div>
   );

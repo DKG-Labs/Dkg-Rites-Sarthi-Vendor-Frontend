@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import './VendorFeedback.css';
 import { submitFeedback, getUserFeedback } from '../../services/feedbackService';
+import SelectMenu from '../common/SelectMenu';
 
 const VendorFeedback = ({ currentUser, productContext = 'Vendor' }) => {
     const [view, setView] = useState('submit');
@@ -128,14 +129,14 @@ const VendorFeedback = ({ currentUser, productContext = 'Vendor' }) => {
                         </div>
                         <div className="rp-form-group">
                             <label>Priority</label>
-                            <select
+                            <SelectMenu
                                 value={feedbackInput.priority}
                                 onChange={e => setFeedbackInput({ ...feedbackInput, priority: e.target.value })}
                             >
                                 <option value="Low">🟢 Low</option>
                                 <option value="Medium">🟡 Medium</option>
                                 <option value="High">🔴 High</option>
-                            </select>
+                            </SelectMenu>
                         </div>
                         <div className="rp-form-group">
                             <label>Message</label>

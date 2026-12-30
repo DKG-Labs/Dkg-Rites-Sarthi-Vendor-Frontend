@@ -59,7 +59,7 @@ const PlantDeclarationDashboard = ({ plantId }) => {
     }, [plantId]);
 
     const tabs = [
-        { id: 'plant-setup', title: 'Plant Set Up', subtitle: 'General information' },
+        { id: 'plant-setup', title: 'Plant Setup', subtitle: 'General information' },
         { id: 'raw-material', title: 'Raw Material Source', subtitle: 'Supplier details' },
         { id: 'product-recipe', title: 'Product Recipe', subtitle: 'Chemical composition', underDevelopment: true },
         { id: 'approved-ash', title: 'Approved Ash & S.G.', subtitle: 'Baseline parameters', underDevelopment: true },
@@ -85,58 +85,24 @@ const PlantDeclarationDashboard = ({ plantId }) => {
 
     return (
         <div className="fade-in">
-            <div style={{
-                background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
-                border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
-            }}>
-                <div className="ie-tab-row" style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(5, 1fr)',
-                    gap: '16px'
-                }}>
+            {/* Section tabs: same adaptive grid and quiet tiles as Inventory (shared .ie-tab-card) */}
+            <div className="ie-tab-grid" role="tablist" aria-label="Plant declaration">
                 {tabs.map(tab => (
-                    <div
+                    <button
                         key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selectedTab === tab.id}
                         className={`ie-tab-card ${selectedTab === tab.id ? 'active' : ''}`}
                         onClick={() => setSelectedTab(tab.id)}
-                        style={{
-                            display: 'flex',
-                            flexDirection: 'column',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: '4px'
-                        }}
                     >
                         <h3>{tab.title}</h3>
                         <p>{tab.subtitle}</p>
                         {tab.underDevelopment && (
-                            <span style={{
-                                background: '#fffbeb',
-                                color: '#b45309',
-                                border: '1px solid #fde68a',
-                                borderRadius: '4px',
-                                fontSize: '8.5px',
-                                fontWeight: '800',
-                                padding: '2px 6px',
-                                textTransform: 'uppercase',
-                                letterSpacing: '0.03em',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: '4px',
-                                lineHeight: '1',
-                                marginTop: '2px'
-                            }}>
-                                <span style={{ display: 'inline-block', width: '4px', height: '4px', borderRadius: '50%', background: '#b45309' }}></span>
-                                Under Construction
-                            </span>
+                            <span style={{ marginTop: '2px', fontSize: '11px', color: '#b45309' }}>Under construction</span>
                         )}
-                    </div>
+                    </button>
                 ))}
-                </div>
             </div>
 
             <div className="ie-content-area fade-in">
