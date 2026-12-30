@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import poAssignedService from '../../services/poAssignedService';
+import SelectMenu from './SelectMenu';
+import { RefreshCw, FileText, Package, FilePen, Hash, Lock, ChevronDown, X, CheckCircle2, AlertCircle } from 'lucide-react';
 
 const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, plantId }) => {
     const [syncType, setSyncType] = useState('PO DATA'); // PO DATA, POMA DATA, IBS_CASE_NO
@@ -34,12 +36,12 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
     useEffect(() => {
         if (isOpen) {
             resetModal();
-            let vcode = propVendorCode || 
-                         localStorage.getItem('railpad_vendorCode') || 
-                         localStorage.getItem('vendorCode') || 
-                         sessionStorage.getItem('vendorCode') || 
+            let vcode = propVendorCode ||
+                         localStorage.getItem('railpad_vendorCode') ||
+                         localStorage.getItem('vendorCode') ||
+                         sessionStorage.getItem('vendorCode') ||
                          sessionStorage.getItem('vcode') || "";
-            
+
             if (!vcode && plantId && plantId.includes(':')) {
                 const parts = plantId.split('/');
                 const colonPart = parts.find(p => p.includes(':'));
@@ -52,7 +54,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                     if (colonPart) vcode = colonPart;
                 }
             }
-            
+
             setFormData(prev => ({ ...prev, vcode }));
         } else {
             resetModal();
@@ -91,7 +93,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
             setRailwayLoading(true);
             try {
                 const list = await poAssignedService.getRlyList();
-                const sorted = [...list].sort((a, b) => 
+                const sorted = [...list].sort((a, b) =>
                     String(a.rlyCd).localeCompare(String(b.rlyCd), undefined, { numeric: true })
                 );
                 setRailways(sorted);
@@ -204,7 +206,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
             if (syncType === 'POMA DATA') {
                 const formattedMaDate = formatDate(formData.maDate);
                 let poDateFormatted = '';
-                
+
                 // Fetch PO date from /Vendorsync/po-date?poNo=...
                 if (formData.poNo) {
                     try {
@@ -238,14 +240,14 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
                 console.log('Final MA Payload being sent (railpad):', maPayload);
                 const res = await poAssignedService.getIMMSMAData(maPayload);
-                
+
                 const hasData = res && (
-                    res.PoHdr || 
-                    res.data?.PoHdr || 
-                    res.data?.MMP_POMA_HDR || 
-                    res.MMP_POMA_HDR || 
-                    res.data?.MMP_PO_HDR || 
-                    res.MMP_PO_HDR || 
+                    res.PoHdr ||
+                    res.data?.PoHdr ||
+                    res.data?.MMP_POMA_HDR ||
+                    res.MMP_POMA_HDR ||
+                    res.data?.MMP_PO_HDR ||
+                    res.MMP_PO_HDR ||
                     (res.data?.PoDtl && res.data.PoDtl.length > 0) ||
                     (res.PoDtl && res.PoDtl.length > 0) ||
                     (res.data?.MMP_POMA_DTL && res.data.MMP_POMA_DTL.length > 0) ||
@@ -273,10 +275,10 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
                 const res = await poAssignedService.getIMMSPOData(payload);
                 const hasData = res && (
-                    res.PoHdr || 
-                    res.data?.PoHdr || 
-                    res.data?.MMP_PO_HDR || 
-                    res.MMP_PO_HDR || 
+                    res.PoHdr ||
+                    res.data?.PoHdr ||
+                    res.data?.MMP_PO_HDR ||
+                    res.MMP_PO_HDR ||
                     (res.data?.PoDtl && res.data.PoDtl.length > 0) ||
                     (res.PoDtl && res.PoDtl.length > 0) ||
                     (res.data?.MMP_PO_DTL && res.data.MMP_PO_DTL.length > 0) ||
@@ -360,12 +362,12 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                 };
                 const res = await (poAssignedService.savePoMaData ? poAssignedService.savePoMaData(saveMaPayload) : poAssignedService.savePOData(saveMaPayload));
                 const isSuccess = res && (
-                    res.status === 'Success' || 
-                    res.status === 200 || 
-                    res.status === 'SAVED' || 
-                    res.responseStatus?.statusCode === 0 || 
-                    res.responseStatus?.statusCode === 200 || 
-                    res.responseStatus?.statusCode === '0' || 
+                    res.status === 'Success' ||
+                    res.status === 200 ||
+                    res.status === 'SAVED' ||
+                    res.responseStatus?.statusCode === 0 ||
+                    res.responseStatus?.statusCode === 200 ||
+                    res.responseStatus?.statusCode === '0' ||
                     res.responseStatus?.statusCode === '200'
                 );
                 if (isSuccess) {
@@ -413,12 +415,12 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
                 const res = await poAssignedService.savePOData(savePayload);
                 const isSuccess = res && (
-                    res.status === 'Success' || 
-                    res.status === 200 || 
-                    res.status === 'SAVED' || 
-                    res.responseStatus?.statusCode === 0 || 
-                    res.responseStatus?.statusCode === 200 || 
-                    res.responseStatus?.statusCode === '0' || 
+                    res.status === 'Success' ||
+                    res.status === 200 ||
+                    res.status === 'SAVED' ||
+                    res.responseStatus?.statusCode === 0 ||
+                    res.responseStatus?.statusCode === 200 ||
+                    res.responseStatus?.statusCode === '0' ||
                     res.responseStatus?.statusCode === '200'
                 );
                 if (isSuccess) {
@@ -448,7 +450,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
         });
 
         return (
-            <form onSubmit={handleSync} style={{ ...styles.body, paddingBottom: (isPoDropdownOpen || isDropdownOpen) ? '140px' : '24px' }}>
+            <form onSubmit={handleSync} style={{ ...styles.body, paddingBottom: isPoDropdownOpen ? '140px' : '24px' }}>
                 {/* Segmented Control Switcher */}
                 <div style={styles.tabContainer}>
                     <button
@@ -459,7 +461,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'PO DATA' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>📦</span> PO Sync
+                        <Package size={16} strokeWidth={1.5} aria-hidden="true" /> PO sync
                     </button>
                     <button
                         type="button"
@@ -469,7 +471,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'POMA DATA' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>📝</span> MA Sync
+                        <FilePen size={16} strokeWidth={1.5} aria-hidden="true" /> MA sync
                     </button>
                     <button
                         type="button"
@@ -483,7 +485,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'IBS_CASE_NO' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>🔢</span> IBS Case No
+                        <Hash size={16} strokeWidth={1.5} aria-hidden="true" /> IBS case no.
                     </button>
                 </div>
 
@@ -492,7 +494,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                         <div style={styles.formGroup}>
                             <label style={styles.label}>Select Purchase Order (PO)</label>
                             <div ref={poDropdownRef} style={{ position: 'relative' }}>
-                                <div 
+                                <div
                                     onClick={() => !poLoading && availableVendorPos.length > 0 && setIsPoDropdownOpen(!isPoDropdownOpen)}
                                     style={{
                                         ...styles.input,
@@ -501,29 +503,29 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                                         justifyContent: 'space-between',
                                         cursor: (poLoading || availableVendorPos.length === 0) ? 'not-allowed' : 'pointer',
                                         backgroundColor: (poLoading || availableVendorPos.length === 0) ? '#f8fafc' : '#ffffff',
-                                        height: '46px',
-                                        borderColor: isPoDropdownOpen ? '#0284c7' : '#cbd5e1',
-                                        boxShadow: isPoDropdownOpen ? '0 0 0 3px rgba(2, 132, 199, 0.15)' : 'none'
+                                        height: '40px',
+                                        borderColor: isPoDropdownOpen ? '#2563eb' : '#e2e8f0',
+                                        boxShadow: isPoDropdownOpen ? '0 0 0 3px rgba(37, 99, 235, 0.15)' : 'none'
                                     }}
                                 >
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', overflow: 'hidden' }}>
-                                        <span style={{ fontSize: '16px' }}>📦</span>
+                                        <Package size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0 }} />
                                         {selectedPoId ? (
-                                            <span style={{ color: '#0f172a', fontWeight: '700', fontSize: '13px', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
-                                                PO No: <span style={{ color: '#0284c7' }}>{formData.poNo}</span> | Rly: {formData.rly || 'N/A'} | Date: {formData.poDate || 'N/A'}
+                                            <span style={{ color: '#0f172a', fontWeight: 500, fontSize: '14px', textOverflow: 'ellipsis', overflow: 'hidden', whiteSpace: 'nowrap' }}>
+                                                PO {formData.poNo} · {formData.rly || 'N/A'} · {formData.poDate || 'N/A'}
                                             </span>
                                         ) : (
                                             <span style={{ color: availableVendorPos.length === 0 ? '#94a3b8' : '#64748b', fontSize: '13px', fontWeight: '500' }}>
-                                                {poLoading 
-                                                    ? 'Loading Vendor POs...' 
-                                                    : (availableVendorPos.length === 0 
-                                                        ? 'No POs found for this vendor' 
-                                                        : '-- Select PO to Fetch IBS Case Number --')
+                                                {poLoading
+                                                    ? 'Loading your POs…'
+                                                    : (availableVendorPos.length === 0
+                                                        ? 'No POs found for this vendor'
+                                                        : 'Select a PO to fetch its IBS case no.')
                                                 }
                                             </span>
                                         )}
                                     </div>
-                                    <span style={{ fontSize: '11px', color: '#64748b', transform: isPoDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s ease' }}>▼</span>
+                                    <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0, transform: isPoDropdownOpen ? 'rotate(180deg)' : 'none', transition: 'transform 150ms cubic-bezier(0.2,0,0,1)' }} />
                                 </div>
 
                                 {isPoDropdownOpen && availableVendorPos.length > 0 && (
@@ -538,7 +540,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                                             const isSelected = String(poIdVal) === String(selectedPoId);
 
                                             return (
-                                                <div 
+                                                <div
                                                     key={poIdVal || index}
                                                     onClick={() => {
                                                         handlePoSelectForIbs(poIdVal);
@@ -557,26 +559,26 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                                                     }}
                                                 >
                                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
-                                                        <span style={{ fontWeight: '700', fontSize: '13.5px', color: '#0f172a' }}>
-                                                            PO No: <span style={{ color: '#0284c7' }}>{poNoVal}</span>
+                                                        <span style={{ fontWeight: 500, fontSize: '14px', color: '#0f172a', fontVariantNumeric: 'tabular-nums' }}>
+                                                            PO {poNoVal}
                                                         </span>
                                                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                                                             {isPending ? (
-                                                                <span style={{ backgroundColor: '#fef3c7', color: '#b45309', fontSize: '10.5px', fontWeight: '700', padding: '2px 7px', borderRadius: '4px' }}>
-                                                                    ⏳ Pending
+                                                                <span style={{ backgroundColor: '#fef3c7', color: '#b45309', fontSize: '12px', fontWeight: 500, padding: '2px 8px', borderRadius: '999px' }}>
+                                                                    Pending
                                                                 </span>
                                                             ) : (
-                                                                <span style={{ backgroundColor: '#ecfdf5', color: '#047857', fontSize: '10.5px', fontWeight: '700', padding: '2px 7px', borderRadius: '4px', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={existingCaseNo}>
-                                                                    ✓ {existingCaseNo}
+                                                                <span style={{ backgroundColor: '#ecfdf5', color: '#047857', fontSize: '12px', fontWeight: 500, padding: '2px 8px', borderRadius: '999px', maxWidth: '140px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={existingCaseNo}>
+                                                                    {existingCaseNo}
                                                                 </span>
                                                             )}
-                                                            <span style={{ 
-                                                                backgroundColor: '#e0f2fe', 
-                                                                color: '#0369a1', 
-                                                                fontSize: '11px', 
-                                                                fontWeight: '700', 
-                                                                padding: '2px 8px', 
-                                                                borderRadius: '6px' 
+                                                            <span style={{
+                                                                backgroundColor: '#f1f5f9',
+                                                                color: '#475569',
+                                                                fontSize: '12px',
+                                                                fontWeight: 500,
+                                                                padding: '2px 8px',
+                                                                borderRadius: '999px'
                                                             }}>
                                                                 RLY {rlyVal}
                                                             </span>
@@ -600,8 +602,8 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                                     <div style={styles.poSummaryItem}>
                                         <span style={styles.poSummaryLabel}>PO Key</span>
                                         <span style={styles.poSummaryValue}>
-                                            {vendorPos.find(p => String(p.id || p.poNo) === String(selectedPoId))?.po_key || 
-                                             vendorPos.find(p => String(p.id || p.poNo) === String(selectedPoId))?.poKey || 
+                                            {vendorPos.find(p => String(p.id || p.poNo) === String(selectedPoId))?.po_key ||
+                                             vendorPos.find(p => String(p.id || p.poNo) === String(selectedPoId))?.poKey ||
                                              vendorPos.find(p => String(p.id || p.poNo) === String(selectedPoId))?.pokey || selectedPoId}
                                         </span>
                                     </div>
@@ -625,50 +627,18 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                     <div style={styles.formGrid}>
                         <div style={styles.formGroup}>
                             <label style={styles.label}>Railway Code (Rly)</label>
-                            <div ref={dropdownRef} style={{ position: 'relative' }}>
-                                <div 
-                                    onClick={() => !railwayLoading && setIsDropdownOpen(!isDropdownOpen)}
-                                    style={{
-                                        ...styles.input,
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'space-between',
-                                        cursor: railwayLoading ? 'not-allowed' : 'pointer',
-                                        backgroundColor: railwayLoading ? '#f8fafc' : '#fff'
-                                    }}
-                                >
-                                    <span style={{ color: !formData.rly ? '#94a3b8' : '#0f172a', fontWeight: formData.rly ? '600' : '400', fontSize: '13px' }}>
-                                        {formData.rly 
-                                            ? (railways.find(r => r.rlyCd === formData.rly) ? `${formData.rly} - ${railways.find(r => r.rlyCd === formData.rly).rlyShortName}` : formData.rly)
-                                            : (railwayLoading ? 'Loading Railways...' : '-- Select Railway --')
-                                        }
-                                    </span>
-                                    <span style={{ fontSize: '10px', color: '#64748b', transform: isDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>▼</span>
-                                </div>
-                                
-                                {isDropdownOpen && (
-                                    <div style={styles.dropdownList}>
-                                        {railways.map(r => (
-                                            <div 
-                                                key={r.rlyCd}
-                                                onClick={() => {
-                                                    handleInputChange({ target: { name: 'rly', value: r.rlyCd } });
-                                                    setIsDropdownOpen(false);
-                                                }}
-                                                style={styles.dropdownOption}
-                                                onMouseEnter={(e) => e.target.style.backgroundColor = '#f0f9ff'}
-                                                onMouseLeave={(e) => e.target.style.backgroundColor = 'transparent'}
-                                            >
-                                                <strong style={{ color: '#0284c7' }}>{r.rlyCd}</strong> - {r.rlyShortName}
-                                            </div>
-                                        ))}
-                                        {railways.length === 0 && !railwayLoading && (
-                                            <div style={{ ...styles.dropdownOption, color: '#94a3b8', cursor: 'default' }}>
-                                                No railways found
-                                            </div>
-                                        )}
-                                    </div>
-                                )}
+                            {/* Shared dropdown: search box appears automatically for this long list (code or short name) */}
+                            <div ref={dropdownRef}>
+                                <SelectMenu
+                                    name="rly"
+                                    value={formData.rly}
+                                    onChange={handleInputChange}
+                                    onOpenChange={setIsDropdownOpen}
+                                    disabled={railwayLoading}
+                                    ariaLabel="Railway code"
+                                    placeholder={railwayLoading ? 'Loading railways…' : (railways.length === 0 ? 'No railways found' : 'Select railway')}
+                                    options={railways.map(r => ({ value: r.rlyCd, label: `${r.rlyCd} - ${r.rlyShortName}` }))}
+                                />
                             </div>
                         </div>
 
@@ -703,13 +673,13 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                         }}>
                             <label style={styles.label}>Vendor Code</label>
                             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                                <input value={formData.vcode} readOnly style={{ ...styles.input, backgroundColor: '#f1f5f9', color: '#475569', fontWeight: '600', paddingLeft: '32px' }} />
-                                <span style={{ position: 'absolute', left: '10px', fontSize: '13px', color: '#94a3b8' }}>🔒</span>
+                                <input value={formData.vcode} readOnly style={{ ...styles.input, backgroundColor: '#f1f5f9', color: '#475569', fontWeight: 500, paddingLeft: '32px' }} />
+                                <Lock size={14} strokeWidth={1.5} aria-hidden="true" style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
                             </div>
                         </div>
                     </div>
                 )}
-                {status === 'error' && <div style={styles.errorBanner}>⚠️ {errorMsg}</div>}
+                {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
                 <div style={styles.footer}>
                     <button type="button" onClick={onClose} style={styles.cancelBtn}>Cancel</button>
                     <button type="submit" disabled={loading || (syncType === 'IBS_CASE_NO' && !selectedPoId)} style={styles.syncBtn}>
@@ -742,15 +712,15 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
                                 {caseNoList.map((cNo, idx) => (
                                     <span key={idx} style={{
-                                        backgroundColor: '#0369a1',
-                                        color: '#ffffff',
-                                        padding: '4px 12px',
+                                        backgroundColor: '#f1f5f9',
+                                        color: '#0f172a',
+                                        padding: '4px 10px',
                                         borderRadius: '6px',
-                                        fontSize: '15px',
-                                        fontWeight: '700',
-                                        letterSpacing: '0.5px'
+                                        fontSize: '14px',
+                                        fontWeight: 500,
+                                        fontVariantNumeric: 'tabular-nums'
                                     }}>
-                                        🔢 {cNo}
+                                        {cNo}
                                     </span>
                                 ))}
                             </div>
@@ -780,16 +750,18 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                         </div>
                     </div>
 
-                    {status === 'error' && <div style={styles.errorBanner}>⚠️ {errorMsg}</div>}
+                    {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
 
                     <div style={styles.footer}>
-                        <button onClick={resetModal} style={styles.cancelBtn}>Back</button>
-                        <button 
-                            onClick={handleSave} 
-                            disabled={loading} 
-                            style={{ ...styles.syncBtn, backgroundColor: '#10b981', backgroundImage: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)' }}
+                        <button type="button" className="spo-btn-2" onClick={resetModal} style={styles.cancelBtn}>Back</button>
+                        <button
+                            onClick={handleSave}
+                            type="button"
+                            disabled={loading}
+                            className="spo-btn-1"
+                            style={styles.syncBtn}
                         >
-                            {loading ? 'Saving...' : 'Save Case Number to PO'}
+                            {loading ? 'Saving…' : 'Save case number to PO'}
                         </button>
                     </div>
                 </div>
@@ -806,11 +778,11 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
         const allowedCategory = "Rail Pads";
         const dashboardRole = "Rail Pad";
-        
+
         const isMaSync = syncType === 'POMA DATA';
         const currentCat = h.ITEM_CAT_DESCR;
         const isNullRequest = !isMaSync && !currentCat;
-        
+
         const isMatch = isMaSync || currentCat === allowedCategory;
         const isMismatch = !isMaSync && currentCat && !isMatch;
 
@@ -838,12 +810,12 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                     {!isMaSync && (
                         <div style={{ ...styles.reviewGridItem, gridColumn: 'span 2' }}>
                             <span style={styles.reviewGridLabel}>Detected Category</span>
-                            <span style={{ 
-                                ...styles.reviewGridValue, 
-                                color: isMatch ? '#059669' : (isMismatch ? '#dc2626' : '#d97706'),
-                                fontWeight: '700'
+                            <span style={{
+                                ...styles.reviewGridValue,
+                                color: isMatch ? '#15803d' : (isMismatch ? '#dc2626' : '#b45309'),
+                                fontWeight: 500
                             }}>
-                                {currentCat ? currentCat : '⚠️ Missing Category'}
+                                {currentCat ? currentCat : 'Category missing'}
                             </span>
                         </div>
                     )}
@@ -851,29 +823,23 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
 
                 {isMismatch ? (
                     <div style={styles.errorBanner}>
-                        🚫 <strong>Category Mismatch:</strong> This PO belongs to "{currentCat}". You cannot save it under {dashboardRole}.
+                        <strong>Category mismatch:</strong> This PO belongs to "{currentCat}". You cannot save it under {dashboardRole}.
                     </div>
                 ) : isNullRequest ? (
                     <div style={styles.warningBanner}>
                         <label style={{ ...styles.label, color: '#92400e', marginBottom: '4px', display: 'block' }}>Select Mandatory Category:</label>
-                        <select 
-                            value={manualCategory} 
+                        <SelectMenu
+                            value={manualCategory}
                             onChange={(e) => setManualCategory(e.target.value)}
-                            style={{
-                                ...styles.input, 
-                                height: '42px',
-                                borderColor: !manualCategory ? '#ef4444' : '#cbd5e1',
-                                cursor: 'pointer',
-                                boxShadow: '0 1px 2px rgba(0,0,0,0.05)',
-                                fontWeight: '600'
-                            }}
+                            style={{ borderColor: !manualCategory ? '#ef4444' : undefined }}
+                            ariaLabel="Category"
                             required
                         >
-                            <option value="" disabled>-- Select Category --</option>
+                            <option value="" disabled>Select category</option>
                             <option value="Elastic Rail Clips">Elastic Rail Clips</option>
                             <option value="Rail Pads">Rail Pads</option>
                             <option value="PSC Mainline Sleeper">PSC Mainline Sleeper</option>
-                        </select>
+                        </SelectMenu>
                         <p style={{ color: '#64748b', fontSize: '11px', marginTop: '6px', lineHeight: '1.4' }}>
                             * Category was missing in IMMS. Please select "{allowedCategory}" to continue.
                         </p>
@@ -884,17 +850,18 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                     </div>
                 )}
 
-                {status === 'error' && <div style={styles.errorBanner}>⚠️ {errorMsg}</div>}
-                
+                {status === 'error' && <div role="alert" style={styles.errorBanner}><AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" style={{ flexShrink: 0, marginTop: 1 }} /><span>{errorMsg}</span></div>}
+
                 <div style={styles.footer}>
-                    <button onClick={resetModal} style={styles.cancelBtn}>Back</button>
+                    <button type="button" className="spo-btn-2" onClick={resetModal} style={styles.cancelBtn}>Back</button>
                     {!isMismatch && (
-                        <button 
-                            onClick={handleSave} 
-                            disabled={loading || (isNullRequest && !manualCategory)} 
-                            style={{ ...styles.syncBtn, backgroundColor: '#10b981', backgroundImage: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 4px 14px rgba(16, 185, 129, 0.3)' }}
+                        <button
+                            onClick={handleSave}
+                            disabled={loading || (isNullRequest && !manualCategory)}
+                            className="spo-btn-1"
+                            style={styles.syncBtn}
                         >
-                            {loading ? 'Saving...' : `Sync & Save ${isMaSync ? 'MA' : 'PO'}`}
+                            {loading ? 'Saving…' : `Save ${isMaSync ? 'MA' : 'PO'}`}
                         </button>
                     )}
                 </div>
@@ -908,18 +875,18 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                 <div style={styles.header}>
                     <div style={styles.headerTitle}>
                         <div style={styles.headerIconBadge}>
-                            {view === 'input' ? '🔄' : '📄'}
+                            {view === 'input' ? <RefreshCw size={18} strokeWidth={1.5} aria-hidden="true" /> : <FileText size={18} strokeWidth={1.5} aria-hidden="true" />}
                         </div>
                         <div>
                             <h3 style={styles.title}>
-                                {view === 'input' ? 'CRIS / IMMS Portal Sync' : `Verify ${syncType === 'POMA DATA' ? 'MA Data' : (syncType === 'IBS_CASE_NO' ? 'IBS Case Data' : 'PO Data')}`}
+                                {view === 'input' ? 'Sync from CRIS / IMMS' : `Check ${syncType === 'POMA DATA' ? 'MA data' : (syncType === 'IBS_CASE_NO' ? 'IBS case data' : 'PO data')}`}
                             </h3>
                             <p style={styles.subtitle}>
-                                {view === 'input' ? 'Fetch & verify Purchase Orders, MAs, and Case Numbers' : 'Validate details before saving to system'}
+                                {view === 'input' ? 'Fetch purchase orders, MAs and case numbers from the portal' : 'Check the details before saving them'}
                             </p>
                         </div>
                     </div>
-                    <button onClick={handleClose} style={styles.closeBtn}>&times;</button>
+                    <button type="button" aria-label="Close" className="spo-close" onClick={handleClose} style={styles.closeBtn}><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>
                 </div>
 
                 {view === 'input' ? renderInputView() : renderReviewView()}
@@ -927,28 +894,24 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                 {status === 'success' && (
                     <div style={{ ...styles.overlay, backgroundColor: 'rgba(15, 23, 42, 0.75)', zIndex: 1001 }} onClick={handleClose}>
                         <div style={{ ...styles.successModalCard, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
-                            <button 
-                                onClick={handleClose} 
+                            <button
+                                onClick={handleClose}
                                 style={{ ...styles.closeBtn, position: 'absolute', top: '16px', right: '16px' }}
+                                type="button" aria-label="Close" className="spo-close"
                             >
-                                &times;
+                                <X size={18} strokeWidth={1.5} aria-hidden="true" />
                             </button>
-                            <div style={styles.successIconBadge}>✅</div>
-                            <h3 style={{ color: '#0f172a', margin: '0 0 6px 0', fontSize: '20px', fontWeight: '700' }}>
-                                {syncType === 'IBS_CASE_NO' ? 'IBS Case Number Saved Successfully!' : (syncType === 'POMA DATA' ? 'MA Saved Successfully!' : 'PO Saved Successfully!')}
+                            <div style={styles.successIconBadge}><CheckCircle2 size={24} strokeWidth={1.5} aria-hidden="true" /></div>
+                            <h3 style={{ color: '#0f172a', margin: '0 0 6px 0', fontSize: '16px', fontWeight: 600 }}>
+                                {syncType === 'IBS_CASE_NO' ? 'IBS case number saved' : (syncType === 'POMA DATA' ? 'MA saved' : 'PO saved')}
                             </h3>
                             <p style={{ color: '#64748b', margin: '0 0 20px 0', fontSize: '13px' }}>
-                                {syncType === 'IBS_CASE_NO' ? 'The IBS Case Number has been saved to PO Header.' : 'The data has been synced to your dashboard.'}
+                                {syncType === 'IBS_CASE_NO' ? 'It is now on the PO header' : 'It now shows on your dashboard'}
                             </p>
-                            <button 
-                                onClick={handleClose} 
-                                style={{ 
-                                    ...styles.syncBtn, 
-                                    width: '100%', 
-                                    backgroundColor: '#10b981', 
-                                    backgroundImage: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                                    boxShadow: '0 4px 14px rgba(16, 185, 129, 0.35)'
-                                }}
+                            <button
+                                onClick={handleClose}
+                                className="spo-btn-1"
+                                style={{ ...styles.syncBtn, width: '100%' }}
                             >
                                 Done
                             </button>
@@ -979,23 +942,23 @@ const styles = {
         width: '490px',
         maxWidth: '95vw',
         maxHeight: '90vh',
-        borderRadius: '24px',
-        boxShadow: '0 25px 60px -15px rgba(15, 23, 42, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.2)',
+        borderRadius: '16px',
+        boxShadow: '0 20px 48px rgba(15, 23, 42, 0.18)',
         border: '1px solid #e2e8f0',
-        transition: 'all 0.3s ease',
         display: 'flex',
         flexDirection: 'column',
         position: 'relative'
     },
     header: {
         padding: '20px 24px',
-        backgroundColor: '#f8fafc',
+        backgroundColor: '#ffffff',
         borderBottom: '1px solid #e2e8f0',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        borderTopLeftRadius: '24px',
-        borderTopRightRadius: '24px',
+        gap: '12px',
+        borderTopLeftRadius: '16px',
+        borderTopRightRadius: '16px',
         flexShrink: 0
     },
     headerTitle: {
@@ -1004,43 +967,40 @@ const styles = {
         gap: '14px'
     },
     headerIconBadge: {
-        width: '40px',
-        height: '40px',
-        borderRadius: '12px',
-        backgroundColor: '#0284c7',
-        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+        width: '36px',
+        height: '36px',
+        borderRadius: '8px',
+        background: '#eff6ff',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: '22px',
-        boxShadow: '0 6px 16px rgba(2, 132, 199, 0.28)',
-        color: '#ffffff'
+        flexShrink: 0,
+        color: '#2563eb'
     },
     title: {
         margin: 0,
-        fontSize: '17px',
-        fontWeight: '700',
-        color: '#0f172a',
-        letterSpacing: '-0.3px'
+        fontSize: '16px',
+        fontWeight: 600,
+        color: '#0f172a'
     },
     subtitle: {
-        margin: '3px 0 0 0',
-        fontSize: '12px',
+        margin: '2px 0 0 0',
+        fontSize: '13px',
         color: '#64748b'
     },
     closeBtn: {
-        background: '#f1f5f9',
-        border: '1px solid #e2e8f0',
-        width: '34px',
-        height: '34px',
-        borderRadius: '50%',
-        fontSize: '18px',
+        background: 'transparent',
+        border: 'none',
+        width: '36px',
+        height: '36px',
+        borderRadius: '8px',
+        flexShrink: 0,
         color: '#64748b',
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        transition: 'all 0.2s ease'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1)'
     },
     body: {
         padding: '24px',
@@ -1051,37 +1011,36 @@ const styles = {
         display: 'grid',
         gridTemplateColumns: 'repeat(3, 1fr)',
         backgroundColor: '#f1f5f9',
-        borderRadius: '14px',
-        padding: '5px',
-        marginBottom: '22px',
-        gap: '4px',
-        border: '1px solid #e2e8f0'
+        borderRadius: '10px',
+        padding: '4px',
+        marginBottom: '20px',
+        gap: '4px'
     },
     tabButton: {
-        padding: '10px 8px',
-        borderRadius: '10px',
+        minHeight: '36px',
+        padding: '0 8px',
+        borderRadius: '8px',
         border: 'none',
         backgroundColor: 'transparent',
         color: '#64748b',
         fontSize: '13px',
-        fontWeight: '600',
+        fontWeight: 500,
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         gap: '6px',
         whiteSpace: 'nowrap',
-        transition: 'all 0.2s ease'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1), color 150ms cubic-bezier(0.2,0,0,1)'
     },
     tabButtonActive: {
-        backgroundColor: '#0284c7',
-        backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        color: '#ffffff',
-        boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)'
+        backgroundColor: '#ffffff',
+        color: '#0f172a',
+        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)'
     },
     formGrid: {
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
         gap: '16px'
     },
     formGroup: {
@@ -1090,20 +1049,18 @@ const styles = {
         gap: '6px'
     },
     label: {
-        fontSize: '11px',
-        fontWeight: '700',
-        color: '#475569',
-        textTransform: 'uppercase',
-        letterSpacing: '0.6px'
+        fontSize: '13px',
+        fontWeight: 500,
+        color: '#334155'
     },
     input: {
-        padding: '10px 14px',
-        borderRadius: '12px',
-        border: '1px solid #cbd5e1',
-        fontSize: '13px',
+        height: '40px',
+        padding: '0 12px',
+        borderRadius: '8px',
+        border: '1px solid #e2e8f0',
+        fontSize: '14px',
         color: '#0f172a',
-        outline: 'none',
-        transition: 'all 0.2s ease',
+        transition: 'border-color 150ms cubic-bezier(0.2,0,0,1), box-shadow 150ms cubic-bezier(0.2,0,0,1)',
         boxSizing: 'border-box',
         width: '100%',
         backgroundColor: '#ffffff'
@@ -1115,16 +1072,18 @@ const styles = {
         right: 0,
         marginTop: '6px',
         backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '14px',
-        maxHeight: '170px',
+        border: '1px solid #e2e8f0',
+        borderRadius: '10px',
+        padding: '4px',
+        maxHeight: '220px',
         overflowY: 'auto',
         zIndex: 50,
-        boxShadow: '0 16px 32px -6px rgba(15, 23, 42, 0.18)'
+        boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)'
     },
     dropdownOption: {
-        padding: '10px 14px',
-        fontSize: '13px',
+        padding: '8px 10px',
+        borderRadius: '6px',
+        fontSize: '14px',
         cursor: 'pointer',
         color: '#1e293b',
         transition: 'background-color 0.15s'
@@ -1136,26 +1095,26 @@ const styles = {
         right: 0,
         marginTop: '6px',
         backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '16px',
-        maxHeight: '170px',
+        border: '1px solid #e2e8f0',
+        borderRadius: '10px',
+        maxHeight: '240px',
         overflowY: 'auto',
         zIndex: 50,
-        boxShadow: '0 20px 40px -8px rgba(15, 23, 42, 0.22)',
-        padding: '6px'
+        boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)',
+        padding: '4px'
     },
     poDropdownOption: {
-        padding: '10px 14px',
-        borderRadius: '10px',
+        padding: '8px 10px',
+        borderRadius: '6px',
         cursor: 'pointer',
-        transition: 'all 0.15s ease',
-        marginBottom: '4px'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1)',
+        marginBottom: '2px'
     },
     poSummaryCard: {
         backgroundColor: '#f8fafc',
         border: '1px solid #e2e8f0',
-        borderRadius: '14px',
-        padding: '14px 16px'
+        borderRadius: '8px',
+        padding: '12px 16px'
     },
     poSummaryGrid: {
         display: 'grid',
@@ -1168,22 +1127,20 @@ const styles = {
         gap: '2px'
     },
     poSummaryLabel: {
-        fontSize: '10px',
-        fontWeight: '700',
-        color: '#64748b',
-        textTransform: 'uppercase'
+        fontSize: '12px',
+        color: '#64748b'
     },
     poSummaryValue: {
-        fontSize: '13px',
-        fontWeight: '600',
+        fontSize: '14px',
+        fontWeight: 500,
         color: '#0f172a'
     },
     heroCaseCard: {
-        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        borderRadius: '16px',
-        padding: '18px 20px',
-        color: '#ffffff',
-        boxShadow: '0 8px 20px rgba(2, 132, 199, 0.25)',
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+        borderRadius: '12px',
+        padding: '16px 20px',
+        color: '#0f172a',
         marginBottom: '16px'
     },
     heroCaseHeader: {
@@ -1193,34 +1150,29 @@ const styles = {
         marginBottom: '6px'
     },
     heroCaseLabel: {
-        fontSize: '11px',
-        fontWeight: '700',
-        letterSpacing: '1px',
-        color: '#bae6fd',
-        textTransform: 'uppercase'
+        fontSize: '13px',
+        color: '#64748b'
     },
     statusBadge: {
-        backgroundColor: '#10b981',
-        color: '#ffffff',
-        fontSize: '11px',
-        fontWeight: '700',
-        padding: '3px 10px',
-        borderRadius: '20px',
-        letterSpacing: '0.5px'
+        backgroundColor: '#dcfce7',
+        color: '#15803d',
+        fontSize: '12px',
+        fontWeight: 500,
+        padding: '2px 10px',
+        borderRadius: '999px'
     },
     heroCaseNumber: {
-        fontSize: '26px',
-        fontWeight: '800',
-        letterSpacing: '1px',
-        fontFamily: 'monospace'
+        fontSize: '24px',
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums'
     },
     reviewGridCard: {
         backgroundColor: '#f8fafc',
         border: '1px solid #e2e8f0',
-        borderRadius: '16px',
+        borderRadius: '8px',
         padding: '16px',
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
         gap: '12px',
         marginBottom: '16px'
     },
@@ -1230,11 +1182,8 @@ const styles = {
         gap: '3px'
     },
     reviewGridLabel: {
-        fontSize: '11px',
-        fontWeight: '700',
-        color: '#64748b',
-        textTransform: 'uppercase',
-        letterSpacing: '0.5px'
+        fontSize: '12px',
+        color: '#64748b'
     },
     reviewGridValue: {
         fontSize: '14px',
@@ -1246,7 +1195,10 @@ const styles = {
         border: '1px solid #fecaca',
         color: '#991b1b',
         padding: '12px 16px',
-        borderRadius: '12px',
+        borderRadius: '8px',
+        display: 'flex',
+        gap: '8px',
+        alignItems: 'flex-start',
         fontSize: '13px',
         lineHeight: '1.4',
         marginBottom: '16px'
@@ -1263,7 +1215,7 @@ const styles = {
         border: '1px solid #bbf7d0',
         color: '#166534',
         padding: '12px 16px',
-        borderRadius: '12px',
+        borderRadius: '8px',
         fontSize: '13px',
         lineHeight: '1.4',
         marginBottom: '16px'
@@ -1272,43 +1224,51 @@ const styles = {
         display: 'flex',
         justifyContent: 'flex-end',
         gap: '12px',
+        flexWrap: 'wrap',
         marginTop: '20px'
     },
     cancelBtn: {
-        padding: '11px 20px',
-        borderRadius: '12px',
-        border: '1px solid #cbd5e1',
+        minHeight: '40px',
+        padding: '0 16px',
+        borderRadius: '8px',
+        border: '1px solid #e2e8f0',
         backgroundColor: '#ffffff',
-        color: '#475569',
-        fontWeight: '600',
-        fontSize: '13px',
-        cursor: 'pointer',
-        transition: 'all 0.2s ease'
+        color: '#0f172a',
+        fontWeight: 500,
+        fontSize: '14px',
+        cursor: 'pointer'
     },
     syncBtn: {
-        padding: '11px 24px',
-        borderRadius: '12px',
+        minHeight: '40px',
+        padding: '0 20px',
+        borderRadius: '8px',
         border: 'none',
-        backgroundColor: '#0284c7',
-        backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+        backgroundColor: '#2563eb',
         color: '#ffffff',
-        fontWeight: '600',
-        fontSize: '13px',
-        cursor: 'pointer',
-        boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-        transition: 'all 0.2s ease'
+        fontWeight: 500,
+        fontSize: '14px',
+        cursor: 'pointer'
     },
     successModalCard: {
         backgroundColor: '#ffffff',
-        padding: '32px 28px',
-        borderRadius: '20px',
+        padding: '28px 24px',
+        borderRadius: '16px',
         textAlign: 'center',
         width: '360px',
-        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)'
+        maxWidth: 'calc(100vw - 32px)',
+        boxSizing: 'border-box',
+        boxShadow: '0 20px 48px rgba(15, 23, 42, 0.18)'
     },
     successIconBadge: {
-        fontSize: '48px',
-        marginBottom: '12px'
+        width: '48px',
+        height: '48px',
+        margin: '0 auto 12px',
+        borderRadius: '50%',
+        background: '#dcfce7',
+        color: '#16a34a',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
     }
 };
 
