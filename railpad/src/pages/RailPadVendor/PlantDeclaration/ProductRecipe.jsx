@@ -1,6 +1,18 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, ArrowLeft, Eye, Pencil, Trash2, X, AlertCircle, CheckCircle2 } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
 import { productRecipeService } from '../../../services/productRecipeService';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
+
+const SectionTitle = ({ n, children }) => (
+    <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ background: '#eff6ff', color: '#2563eb', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 500 }}>{n}</span>
+        {children}
+    </div>
+);
 
 const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
     const user = (() => {
@@ -28,6 +40,13 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
     const [error, setError] = useState('');
     const [editingEntry, setEditingEntry] = useState(null);
     const [selectedEntry, setSelectedEntry] = useState(null);
+    const [notification, setNotification] = useState(null);
+    const [pendingDeleteId, setPendingDeleteId] = useState(null);
+
+    const notify = (message, type = 'success') => {
+        setNotification({ message, type });
+        setTimeout(() => setNotification(null), 3500);
+    };
 
     const pendingStatuses = ['CREATED', 'PENDING', 'NOT_STARTED', 'IN_PROGRESS', 'CREATE', 'RETURNED', 'RESUBMITTED'];
     const verifiedStatuses = ['COMPLETED', 'VERIFIED', 'APPROVED'];
@@ -59,9 +78,9 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
         setVirginTotal(virginSum);
 
         if (total > 100) {
-            setError('Error: Total composition exceeds 100%');
+            setError('Total composition exceeds 100%');
         } else if (view === 'form' && total > 0 && virginSum < 50) {
-            setError('Error: Virgin Material must be at least 50%');
+            setError('Virgin material must be at least 50%');
         } else {
             setError('');
         }
@@ -92,14 +111,17 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
         setView('form');
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this recipe?')) {
-            try {
-                await productRecipeService.delete(id);
-                onRefresh();
-            } catch (error) {
-                alert('Error deleting entry: ' + error.message);
-            }
+    // Delete asks through the styled ConfirmDialog (never window.confirm)
+    const handleDelete = (id) => setPendingDeleteId(id);
+    const confirmDelete = async () => {
+        try {
+            await productRecipeService.delete(pendingDeleteId);
+            onRefresh();
+            notify('Recipe deleted');
+        } catch (error) {
+            notify('Could not delete the recipe: ' + error.message, 'error');
+        } finally {
+            setPendingDeleteId(null);
         }
     };
 
@@ -134,13 +156,14 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                 }
 
                 onRefresh();
+                notify(editingEntry ? 'Recipe updated' : 'Recipe saved');
                 setView('list');
                 setRecipeId('');
                 setPadType('');
                 setIngredients([{ rawMaterial: '', percentage: 0 }]);
                 setEditingEntry(null);
             } catch (error) {
-                alert('Error saving entry: ' + error.message);
+                notify('Could not save the recipe: ' + error.message, 'error');
             } finally {
                 setIsSaving(false);
             }
@@ -148,7 +171,7 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
     };
 
     const SkeletonRow = () => (
-        <tr style={{ animation: 'pulse 1.5s infinite ease-in-out' }}>
+        <tr aria-hidden="true">
             <td style={{ padding: '20px 12px' }}>
                 <div style={{ width: 100, height: 14, background: '#f1f5f9', borderRadius: 4 }}></div>
             </td>
@@ -177,43 +200,36 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
         <div className="fade-in">
             <div style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                marginBottom: '16px'
             }}>
-                <div className="section-header" style={{ marginBottom: view === 'list' ? '24px' : '0' }}>
+                <div className="section-header" style={{ marginBottom: view === 'list' ? '16px' : '0' }}>
                     <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Product Recipe</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Chemical composition as per IRS T-55-2023</p>
+                        <h2 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px 0' }}>Product Recipe</h2>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0 }}>Chemical composition as per IRS T-55-2023</p>
                     </div>
                     {view === 'list' && (
                         <button className="btn-primary" onClick={() => { setView('form'); setEditingEntry(null); setRecipeId(''); setPadType(''); setIngredients([{ rawMaterial: '', percentage: 0 }]); }}>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-                            Add Recipe
+                            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                            Add recipe
                         </button>
                     )}
                 </div>
 
                 {view === 'list' && (
-                    <div className="status-tabs-row" style={{ marginBottom: 0 }}>
-                        <button 
-                            onClick={() => setStatusTab('PENDING')}
-                            className={`status-tab ${statusTab === 'PENDING' ? 'active' : ''}`}
-                        >
-                            <span className="dot pending"></span>
-                            Pending
-                            <span className="count-badge">{pendingCount}</span>
-                        </button>
-                        <button 
-                            onClick={() => setStatusTab('COMPLETED')}
-                            className={`status-tab ${statusTab === 'COMPLETED' ? 'active' : ''}`}
-                        >
-                            <span className="dot success"></span>
-                            Verified
-                            <span className="count-badge">{verifiedCount}</span>
-                        </button>
+                    <div className="seg" role="tablist" aria-label="Status"
+                        style={{ '--seg-count': 2, '--seg-index': statusTab === 'COMPLETED' ? 1 : 0 }}>
+                        <span className="seg-pill" aria-hidden="true" />
+                        {[['PENDING', 'Pending', pendingCount, '#f59e0b'], ['COMPLETED', 'Verified', verifiedCount, '#16a34a']].map(([id, label, count, dot]) => (
+                            <button key={id} type="button" role="tab" aria-selected={statusTab === id}
+                                className={`seg-btn${statusTab === id ? ' is-active' : ''}`} onClick={() => setStatusTab(id)}>
+                                <span className="seg-dot" style={{ background: dot }} aria-hidden="true" />
+                                {label}
+                                <span className="seg-count">{count}</span>
+                            </button>
+                        ))}
                     </div>
                 )}
             </div>
@@ -245,10 +261,10 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                                 ) : filteredEntries.length > 0 ? (
                                     filteredEntries.map(entry => (
                                         <tr key={entry.id}>
-                                            <td style={{ fontWeight: '600', color: 'var(--primary-color)' }}>{entry.recipeIdentification}</td>
+                                            <td style={{ fontWeight: 500, color: 'var(--text-main)' }}>{entry.recipeIdentification}</td>
                                             <td>{entry.padType}</td>
-                                            <td>{entry.totalPercentage}%</td>
-                                            <td>{entry.virginTotalPercentage}%</td>
+                                            <td style={{ fontVariantNumeric: 'tabular-nums' }}>{entry.totalPercentage}%</td>
+                                            <td style={{ fontVariantNumeric: 'tabular-nums' }}>{entry.virginTotalPercentage}%</td>
                                             <td>
                                                 <span className={`badge ${verifiedStatuses.includes(entry.status) ? 'badge-verified' : 'badge-pending'}`}>
                                                     {entry.status}
@@ -257,17 +273,17 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                                             <td style={{ textAlign: 'center' }}>
                                                 <div className="action-buttons-group" style={{ justifyContent: 'center' }}>
                                                     <button onClick={() => { setSelectedEntry(entry); setView('details'); }} className="btn-icon-action view">
-                                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                                        <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
                                                         Details
                                                     </button>
                                                     {pendingStatuses.includes(entry.status) && (
                                                         <>
                                                             <button onClick={() => handleEdit(entry)} className="btn-icon-action edit">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                                                <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Edit
                                                             </button>
                                                             <button onClick={() => handleDelete(entry.id)} className="btn-icon-action delete">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                                                                <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Delete
                                                             </button>
                                                         </>
@@ -278,8 +294,10 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan="6" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                                            No {statusTab === 'PENDING' ? 'pending' : 'verified'} entries found for this plant.
+                                        <td colSpan="6" style={{ padding: 0, border: 0 }}>
+                                            <EmptyState
+                                                title={statusTab === 'PENDING' ? 'No pending recipes' : 'No verified recipes yet'}
+                                                hint={statusTab === 'PENDING' ? 'Use Add recipe to declare a pad composition' : 'Recipes appear here once the IE verifies them'} />
                                         </td>
                                     </tr>
                                 )}
@@ -289,122 +307,90 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>
             ) : view === 'form' ? (
                 <div className="form-container fade-in">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '800' }}>
-                            {editingEntry ? 'Modify Recipe Composition' : 'Build Recipe Composition'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
+                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '16px', fontWeight: 600 }}>
+                            {editingEntry ? 'Edit recipe' : 'Add recipe'}
                         </h3>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.4rem 1rem' }}>Cancel</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back
+                        </button>
                     </div>
 
                     <form onSubmit={handleSubmit}>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px' }}>
                             <div className="form-group" style={{ marginBottom: 0 }}>
-                                <label className="form-label" style={{ fontSize: '13px', fontWeight: '600', color: '#334155' }}>Recipe Identification *</label>
-                                <input 
-                                    className="form-input" 
-                                    placeholder="e.g. Batch-A-01" 
-                                    value={recipeId} 
-                                    onChange={(e) => setRecipeId(e.target.value)} 
-                                    required 
-                                    style={{ border: '1px solid #cbd5e1', padding: '12px 16px', borderRadius: '10px', fontSize: '14px', boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.02)' }}
+                                <label className="form-label">Recipe identification <span style={{ color: '#dc2626' }}>*</span></label>
+                                <input
+                                    className="form-input"
+                                    placeholder="e.g. Batch-A-01"
+                                    value={recipeId}
+                                    onChange={(e) => setRecipeId(e.target.value)}
+                                    required
                                 />
                             </div>
                             <div className="form-group" style={{ marginBottom: 0 }}>
-                                <label className="form-label" style={{ fontSize: '13px', fontWeight: '600', color: '#334155' }}>Type of Rail Pad *</label>
-                                <select 
-                                    className="form-select" 
-                                    value={padType} 
-                                    onChange={(e) => setPadType(e.target.value)} 
-                                    required 
-                                    style={{ border: '1px solid #cbd5e1', padding: '12px 16px', borderRadius: '10px', fontSize: '14px', boxShadow: 'inset 0 1px 2px rgba(0,0,0,0.02)' }}
+                                <label className="form-label">Type of rail pad <span style={{ color: '#dc2626' }}>*</span></label>
+                                <SelectMenu
+                                    className="form-select"
+                                    value={padType}
+                                    onChange={(e) => setPadType(e.target.value)}
+                                    required
                                 >
-                                    <option value="">Select Pad Type</option>
+                                    <option value="">Select pad type</option>
                                     {padTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                                </select>
+                                </SelectMenu>
                             </div>
                         </div>
 
-                        <div style={{ marginTop: '32px', background: 'rgba(248, 250, 252, 0.6)', padding: '24px', borderRadius: '16px', border: '1px solid #e2e8f0' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+                        <div style={{ marginTop: '24px', background: '#f8fafc', padding: '16px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '16px' }}>
                                 <div>
-                                    <h4 style={{ margin: 0, fontSize: '15px', fontWeight: '700', color: '#1e293b' }}>Composition Builder</h4>
-                                    <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#64748b' }}>Define the ingredients and their percentage in the mix.</p>
+                                    <h4 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>Composition</h4>
+                                    <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: '#64748b' }}>Ingredients and their share of the mix</p>
                                 </div>
-                                <button 
-                                    type="button" 
-                                    onClick={handleAddIngredient} 
-                                    style={{
-                                        background: 'var(--primary-color)', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '8px',
-                                        fontSize: '13px', fontWeight: '600', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px',
-                                        boxShadow: '0 2px 4px rgba(33,128,141,0.2)', transition: 'all 0.2s'
-                                    }}
-                                    onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-1px)'}
-                                    onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
-                                >
-                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><path d="M12 5v14M5 12h14"/></svg>
-                                    Add Ingredient
+                                <button type="button" className="btn-secondary" onClick={handleAddIngredient}>
+                                    <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                                    Add ingredient
                                 </button>
                             </div>
 
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                                 {ingredients.map((ing, idx) => (
-                                    <div key={idx} style={{
-                                        display: 'flex', alignItems: 'flex-start', gap: '16px', background: '#fff', 
-                                        padding: '16px', borderRadius: '12px', border: '1px solid #cbd5e1',
-                                        boxShadow: '0 1px 2px rgba(0,0,0,0.02)', transition: 'border-color 0.2s'
-                                    }}>
-                                        <div style={{
-                                            width: '28px', height: '28px', borderRadius: '50%', background: '#f1f5f9', 
-                                            color: '#64748b', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            fontSize: '12px', fontWeight: '700', flexShrink: 0, marginTop: '28px'
-                                        }}>
-                                            {idx + 1}
-                                        </div>
-                                        <div className="form-group" style={{ flex: 2, marginBottom: 0 }}>
-                                            <label className="form-label" style={{ fontSize: '12px', color: '#475569' }}>Raw Material</label>
-                                            <select 
-                                                className="form-select" 
-                                                value={ing.rawMaterial} 
-                                                onChange={(e) => handleIngredientChange(idx, 'rawMaterial', e.target.value)} 
-                                                required 
-                                                style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 14px', background: '#f8fafc' }}
+                                    <div key={idx} className="pr-ing-row">
+                                        <span className="pr-ing-no">{idx + 1}</span>
+                                        <div className="form-group pr-ing-mat" style={{ marginBottom: 0 }}>
+                                            <label className="form-label">Raw material</label>
+                                            <SelectMenu
+                                                className="form-select"
+                                                value={ing.rawMaterial}
+                                                onChange={(e) => handleIngredientChange(idx, 'rawMaterial', e.target.value)}
+                                                required
                                             >
-                                                <option value="">Select Material...</option>
+                                                <option value="">Select material</option>
                                                 {materials
                                                     .filter(m => !ingredients.some((otherIng, otherIdx) => otherIdx !== idx && otherIng.rawMaterial === m))
                                                     .map(m => <option key={m} value={m}>{m}</option>)}
-                                            </select>
+                                            </SelectMenu>
                                         </div>
-                                        <div className="form-group" style={{ flex: 1, marginBottom: 0 }}>
-                                            <label className="form-label" style={{ fontSize: '12px', color: '#475569' }}>Percentage (%)</label>
+                                        <div className="form-group pr-ing-pct" style={{ marginBottom: 0 }}>
+                                            <label className="form-label">Percentage</label>
                                             <div style={{ position: 'relative' }}>
-                                                <input 
-                                                    type="number" 
-                                                    step="0.01" 
-                                                    className="form-input" 
-                                                    value={ing.percentage} 
-                                                    onChange={(e) => handleIngredientChange(idx, 'percentage', e.target.value)} 
-                                                    required 
-                                                    style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px 14px', background: '#f8fafc', paddingRight: '32px' }}
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    className="form-input"
+                                                    value={ing.percentage}
+                                                    onChange={(e) => handleIngredientChange(idx, 'percentage', e.target.value)}
+                                                    required
+                                                    style={{ paddingRight: '32px', textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}
                                                 />
-                                                <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: '13px', fontWeight: '600' }}>%</span>
+                                                <span style={{ position: 'absolute', right: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94a3b8', fontSize: '13px', pointerEvents: 'none' }}>%</span>
                                             </div>
                                         </div>
                                         {ingredients.length > 1 && (
-                                            <button 
-                                                type="button" 
-                                                onClick={() => handleRemoveIngredient(idx)} 
-                                                style={{
-                                                    background: 'transparent', border: 'none', color: '#ef4444', 
-                                                    padding: '8px', cursor: 'pointer', alignSelf: 'center', marginTop: '20px',
-                                                    borderRadius: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                                    transition: 'all 0.2s'
-                                                }}
-                                                onMouseEnter={e => e.currentTarget.style.background = '#fee2e2'}
-                                                onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
-                                                title="Remove Ingredient"
-                                            >
-                                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M3 6h18m-2 0v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" /></svg>
+                                            <button type="button" className="pr-ing-remove" onClick={() => handleRemoveIngredient(idx)}
+                                                title="Remove ingredient" aria-label={`Remove ingredient ${idx + 1}`}>
+                                                <X size={16} strokeWidth={1.5} aria-hidden="true" />
                                             </button>
                                         )}
                                     </div>
@@ -412,57 +398,50 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                             </div>
                         </div>
 
-                        <div style={{ 
-                            marginTop: '24px', 
-                            background: totalPercentage > 100 || (totalPercentage > 0 && virginTotal < 50) ? '#fef2f2' : 'linear-gradient(to right, #f0fdf4, #dcfce7)',
-                            border: `1px solid ${totalPercentage > 100 || (totalPercentage > 0 && virginTotal < 50) ? '#fca5a5' : '#86efac'}`,
-                            borderRadius: '12px', padding: '16px 24px', 
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.02)'
+                        <div style={{
+                            marginTop: '16px',
+                            background: '#fff',
+                            border: `1px solid ${error ? '#fca5a5' : '#e2e8f0'}`,
+                            borderRadius: '12px', padding: '16px 20px',
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', flexWrap: 'wrap'
                         }}>
                             <div>
-                                <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Total Composition</div>
-                                <div style={{ fontSize: '24px', fontWeight: '800', color: totalPercentage > 100 ? '#dc2626' : '#166534' }}>
+                                <div style={{ fontSize: '13px', color: '#64748b' }}>Total composition</div>
+                                <div style={{ fontSize: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: totalPercentage > 100 ? '#dc2626' : 'var(--text-main)' }}>
                                     {totalPercentage.toFixed(2)}%
                                 </div>
                             </div>
-                            
+
                             <div style={{ textAlign: 'right' }}>
-                                <div style={{ fontSize: '12px', color: '#64748b', fontWeight: '600', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Virgin Material</div>
-                                <div style={{ fontSize: '24px', fontWeight: '800', color: (totalPercentage > 0 && virginTotal < 50) ? '#dc2626' : '#166534' }}>
+                                <div style={{ fontSize: '13px', color: '#64748b' }}>Virgin material (min 50%)</div>
+                                <div style={{ fontSize: '24px', fontWeight: 600, fontVariantNumeric: 'tabular-nums', color: (totalPercentage > 0 && virginTotal < 50) ? '#dc2626' : 'var(--text-main)' }}>
                                     {virginTotal.toFixed(2)}%
                                 </div>
                             </div>
                         </div>
                         {error && (
-                            <div style={{ marginTop: '12px', padding: '12px 16px', background: '#fee2e2', color: '#b91c1c', borderRadius: '8px', fontSize: '13px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></svg>
+                            <div role="alert" style={{ marginTop: '8px', padding: '8px 12px', background: '#fef2f2', color: '#b91c1c', borderRadius: '8px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                                <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
                                 {error}
                             </div>
                         )}
 
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '32px', gap: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '24px' }}>
-                            <button type="button" className="btn-secondary" onClick={() => setView('list')} style={{ padding: '10px 24px', fontSize: '14px', borderRadius: '8px' }}>Cancel</button>
-                            <button 
-                                type="submit" 
-                                disabled={!!error || isSaving}
-                                style={{
-                                    background: (!!error || isSaving) ? '#94a3b8' : 'var(--primary-color)',
-                                    color: '#fff', border: 'none', padding: '10px 32px', borderRadius: '8px',
-                                    fontSize: '14px', fontWeight: '700', cursor: (!!error || isSaving) ? 'not-allowed' : 'pointer',
-                                    boxShadow: '0 4px 6px rgba(33,128,141,0.2)', transition: 'all 0.2s'
-                                }}
-                            >
-                                {isSaving ? 'Saving...' : (editingEntry ? 'Update Recipe' : 'Submit Recipe')}
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: '24px', gap: '12px', borderTop: '1px solid #e2e8f0', paddingTop: '20px' }}>
+                            <button type="button" className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
+                            <button type="submit" className="btn-primary" disabled={!!error || isSaving} style={{ minWidth: '160px', justifyContent: 'center' }}>
+                                {isSaving && <span className="pr-spinner" aria-hidden="true" />}
+                                {isSaving ? 'Saving…' : (editingEntry ? 'Update recipe' : 'Submit recipe')}
                             </button>
                         </div>
                     </form>
                 </div>
             ) : (
                 <div className="details-card fade-in">
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>1</span>
-                        Recipe Identification
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                        <SectionTitle n={1}>Recipe identification</SectionTitle>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back
+                        </button>
                     </div>
                     <div className="info-grid">
                         <div className="info-item">
@@ -487,30 +466,27 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                         </div>
                         <div className="info-item">
                             <div className="info-label">Virgin %</div>
-                            <div className="info-value" style={{ color: '#059669' }}>{selectedEntry?.virginTotalPercentage}%</div>
+                            <div className="info-value">{selectedEntry?.virginTotalPercentage}%</div>
                         </div>
                     </div>
 
                     <div className="section-divider"></div>
 
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>2</span>
-                        Composition Breakdown
-                    </div>
+                    <SectionTitle n={2}>Composition breakdown</SectionTitle>
 
                     <div className="table-container fade-in" style={{ border: '1px solid var(--border-color)', borderRadius: '12px', overflow: 'hidden' }}>
                         <table style={{ margin: 0 }}>
                             <thead>
-                                <tr style={{ background: 'var(--accent-bg)' }}>
-                                    <th style={{ padding: '12px 20px', fontSize: '11px' }}>Ingredient / Raw Material</th>
-                                    <th style={{ padding: '12px 20px', textAlign: 'center', fontSize: '11px' }}>Percentage (%)</th>
+                                <tr>
+                                    <th style={{ padding: '12px 20px' }}>Ingredient / raw material</th>
+                                    <th style={{ padding: '12px 20px', textAlign: 'right' }}>Percentage</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {selectedEntry?.ingredients?.map((ing, idx) => (
                                     <tr key={idx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                                        <td style={{ padding: '12px 20px', fontWeight: '600', color: 'var(--text-main)' }}>{ing.rawMaterial}</td>
-                                        <td style={{ padding: '12px 20px', textAlign: 'center', fontWeight: '700', color: 'var(--primary-color)' }}>{parseFloat(ing.percentage).toFixed(2)}%</td>
+                                        <td style={{ padding: '12px 20px', color: 'var(--text-main)' }}>{ing.rawMaterial}</td>
+                                        <td style={{ padding: '12px 20px', textAlign: 'right', fontWeight: 500, fontVariantNumeric: 'tabular-nums', color: 'var(--text-main)' }}>{parseFloat(ing.percentage).toFixed(2)}%</td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -518,6 +494,52 @@ const ProductRecipe = ({ entries, setEntries, onRefresh, isLoading }) => {
                     </div>
                 </div>
             )}
+
+            {notification && createPortal(
+                <div role="status" style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 99999, width: 'min(420px, calc(100vw - 48px))',
+                    padding: '12px 16px', borderRadius: '12px', background: '#fff', border: '1px solid #e2e8f0',
+                    boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)', display: 'flex', alignItems: 'flex-start', gap: '12px', boxSizing: 'border-box' }}>
+                    {notification.type === 'success'
+                        ? <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#16a34a', flexShrink: 0, marginTop: 1 }} />
+                        : <AlertCircle size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontWeight: 600, fontSize: '14px', color: '#1e293b' }}>{notification.type === 'success' ? 'Done' : 'Attention'}</span>
+                        <span style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.4 }}>{notification.message}</span>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            <ConfirmDialog
+                open={pendingDeleteId !== null}
+                title="Delete this recipe?"
+                message="The recipe and its ingredient breakdown will be removed. This cannot be undone."
+                confirmLabel="Delete recipe"
+                tone="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDeleteId(null)}
+            />
+            <style>{`
+                .pr-ing-row { display: grid; grid-template-columns: 28px minmax(0, 2fr) minmax(0, 1fr) 36px; gap: 12px; align-items: end;
+                  background: #fff; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; }
+                .pr-ing-no { width: 28px; height: 28px; margin-bottom: 6px; border-radius: 50%; background: #f1f5f9; color: #64748b;
+                  display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+                .pr-ing-remove { width: 36px; height: 40px; border: 0; border-radius: 8px; background: transparent; color: #94a3b8; cursor: pointer;
+                  display: inline-flex; align-items: center; justify-content: center;
+                  transition: background-color 150ms cubic-bezier(0.2,0,0,1), color 150ms cubic-bezier(0.2,0,0,1); }
+                .pr-ing-remove:hover { background: #fef2f2; color: #dc2626; }
+                .pr-ing-remove:active { transform: scale(.98); }
+                .pr-ing-remove:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+                @media (max-width: 560px) {
+                  .pr-ing-row { grid-template-columns: 28px minmax(0, 1fr) 36px; }
+                  .pr-ing-mat { grid-column: 2 / 4; }
+                  .pr-ing-pct { grid-column: 2 / 3; }
+                }
+                .pr-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+                  animation: pr-spin 700ms linear infinite; }
+                @keyframes pr-spin { to { transform: rotate(360deg); } }
+                @media (prefers-reduced-motion: reduce) { .pr-spinner { animation-duration: 1.5s; } .pr-ing-remove { transition: none; } }
+            `}</style>
         </div>
     );
 };

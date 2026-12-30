@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import SelectMenu from './SelectMenu';
 
 const EnhancedDataTable = ({
   columns,
@@ -57,7 +58,8 @@ const EnhancedDataTable = ({
         />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <select
+          <SelectMenu
+            width="128px"
             className="per-page-select"
             value={perPage}
             onChange={(e) => setPerPage(Number(e.target.value))}
@@ -65,7 +67,7 @@ const EnhancedDataTable = ({
             <option value={10}>10 / page</option>
             <option value={20}>20 / page</option>
             <option value={50}>50 / page</option>
-          </select>
+          </SelectMenu>
         </div>
       </div>
 

@@ -464,14 +464,13 @@ h4 {
 
 .ui-table th,
 .data-table th {
-    background: #fdf8e6;
+    background: #f8fafc;
     padding: 0.75rem 0.5rem;
     text-align: left;
-    font-size: 0.7rem;
-    font-weight: 700;
-    text-transform: uppercase;
-    color: var(--text-muted);
-    border-bottom: 2px solid var(--border-color);
+    font-size: 12px;
+    font-weight: 500;
+    color: #64748b;
+    border-bottom: 1px solid var(--border-color);
     white-space: normal;
     /* Force wrapping in headers */
     word-break: break-word;
@@ -1261,21 +1260,14 @@ textarea:focus {
     box-shadow: var(--shadow-sm);
 }
 
+/* Page heading row. CollapsibleSection sets its own accordion styles inline. */
 .section-header {
-    padding: 1rem 1.25rem;
-    background: var(--neutral-50);
-    cursor: pointer;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-weight: 600;
+    gap: 12px;
+    flex-wrap: wrap;
     color: var(--text-main);
-    user-select: none;
-    transition: background 0.2s;
-}
-
-.section-header:hover {
-    background: #e2e8f0;
 }
 
 .section-content {

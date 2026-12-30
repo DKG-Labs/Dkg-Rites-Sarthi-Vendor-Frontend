@@ -1,6 +1,18 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, ArrowLeft, Eye, Pencil, Trash2, Percent, Scale, Info, CheckCircle2, AlertCircle } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
 import { approvedAshSGService } from '../../../services/approvedAshSGService';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
+
+const SectionTitle = ({ n, children }) => (
+    <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ background: '#eff6ff', color: '#2563eb', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 500 }}>{n}</span>
+        {children}
+    </div>
+);
 
 const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
     const user = (() => {
@@ -85,14 +97,24 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
         setView('form');
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this baseline?')) {
-            try {
-                await approvedAshSGService.delete(id);
-                onRefresh();
-            } catch (error) {
-                alert('Error deleting entry: ' + error.message);
-            }
+    const [notification, setNotification] = useState(null);
+    const [pendingDeleteId, setPendingDeleteId] = useState(null);
+    const notify = (message, type = 'success') => {
+        setNotification({ message, type });
+        setTimeout(() => setNotification(null), 3500);
+    };
+
+    // Delete asks through the styled ConfirmDialog (never window.confirm)
+    const handleDelete = (id) => setPendingDeleteId(id);
+    const confirmDelete = async () => {
+        try {
+            await approvedAshSGService.delete(pendingDeleteId);
+            onRefresh();
+            notify('Baseline deleted');
+        } catch (error) {
+            notify('Could not delete the baseline: ' + error.message, 'error');
+        } finally {
+            setPendingDeleteId(null);
         }
     };
 
@@ -126,12 +148,13 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                 }
 
                 onRefresh();
+                notify(editingEntry ? 'Baseline updated' : 'Baseline saved');
                 setView('list');
                 setPadType('');
                 setFormData({ ashA: '', ashB: '', sgA: '', sgB: '', refNo: '', date: '' });
                 setEditingEntry(null);
             } catch (error) {
-                alert('Error saving entry: ' + error.message);
+                notify('Could not save the baseline: ' + error.message, 'error');
             } finally {
                 setIsSaving(false);
             }
@@ -139,7 +162,7 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
     };
 
     const SkeletonRow = () => (
-        <tr style={{ animation: 'pulse 1.5s infinite ease-in-out' }}>
+        <tr aria-hidden="true">
             <td style={{ padding: '20px 12px' }}>
                 <div style={{ width: 100, height: 14, background: '#f1f5f9', borderRadius: 4 }}></div>
             </td>
@@ -171,43 +194,36 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
         <div className="fade-in">
             <div style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                marginBottom: '16px'
             }}>
-                <div className="section-header" style={{ marginBottom: view === 'list' ? '24px' : '0' }}>
+                <div className="section-header" style={{ marginBottom: view === 'list' ? '16px' : '0' }}>
                     <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Approved Ash & S.G.</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Capture chemical baseline values for quality monitoring</p>
+                        <h2 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px 0' }}>Approved Ash & S.G.</h2>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0 }}>Approved ash content and specific gravity per pad type, used to check every lot</p>
                     </div>
                     {view === 'list' && (
                         <button className="btn-primary" onClick={() => { setView('form'); setEditingEntry(null); setPadType(''); setFormData({ ashA: '', ashB: '', sgA: '', sgB: '', refNo: '', date: '' }); }}>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-                            Add Baseline
+                            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                            Add baseline
                         </button>
                     )}
                 </div>
 
                 {view === 'list' && (
-                    <div className="status-tabs-row" style={{ marginBottom: 0 }}>
-                        <button 
-                            onClick={() => setStatusTab('PENDING')}
-                            className={`status-tab ${statusTab === 'PENDING' ? 'active' : ''}`}
-                        >
-                            <span className="dot pending"></span>
-                            Pending
-                            <span className="count-badge">{pendingCount}</span>
-                        </button>
-                        <button 
-                            onClick={() => setStatusTab('COMPLETED')}
-                            className={`status-tab ${statusTab === 'COMPLETED' ? 'active' : ''}`}
-                        >
-                            <span className="dot success"></span>
-                            Verified
-                            <span className="count-badge">{verifiedCount}</span>
-                        </button>
+                    <div className="seg" role="tablist" aria-label="Status"
+                        style={{ '--seg-count': 2, '--seg-index': statusTab === 'COMPLETED' ? 1 : 0, marginBottom: 0 }}>
+                        <span className="seg-pill" aria-hidden="true" />
+                        {[['PENDING', 'Pending', pendingCount, '#f59e0b'], ['COMPLETED', 'Verified', verifiedCount, '#16a34a']].map(([id, label, count, dot]) => (
+                            <button key={id} type="button" role="tab" aria-selected={statusTab === id}
+                                className={`seg-btn${statusTab === id ? ' is-active' : ''}`} onClick={() => setStatusTab(id)}>
+                                <span className="seg-dot" style={{ background: dot }} aria-hidden="true" />
+                                {label}
+                                <span className="seg-count">{count}</span>
+                            </button>
+                        ))}
                     </div>
                 )}
             </div>
@@ -219,10 +235,10 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                         <table>
                             <thead>
                                 <tr>
-                                    <th>Rail Pad Type</th>
-                                    <th>Appr. Ash (%)</th>
-                                    <th>Appr. S.G.</th>
-                                    <th>Reference No.</th>
+                                    <th>Rail pad type</th>
+                                    <th style={{ textAlign: 'right' }}>Approved ash (%)</th>
+                                    <th style={{ textAlign: 'right' }}>Approved S.G.</th>
+                                    <th>Reference no.</th>
                                     <th>Date</th>
                                     <th>Status</th>
                                     <th style={{ textAlign: 'center' }}>Action</th>
@@ -240,12 +256,12 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                                 ) : filteredEntries.length > 0 ? (
                                     filteredEntries.map(entry => (
                                         <tr key={entry.id}>
-                                            <td style={{ fontWeight: '600', color: 'var(--primary-color)' }}>{entry.padType}</td>
-                                            <td>
+                                            <td style={{ fontWeight: 500, color: 'var(--text-main)' }}>{entry.padType}</td>
+                                            <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                                                 {entry.ashContentA}%
                                                 {isCGRSP(entry.padType) && entry.ashContentB && ` / ${entry.ashContentB}%`}
                                             </td>
-                                            <td>
+                                            <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                                                 {entry.specificGravityA}
                                                 {isCGRSP(entry.padType) && entry.specificGravityB && ` / ${entry.specificGravityB}`}
                                             </td>
@@ -259,17 +275,17 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                                             <td style={{ textAlign: 'center' }}>
                                                 <div className="action-buttons-group" style={{ justifyContent: 'center' }}>
                                                     <button onClick={() => { setSelectedEntry(entry); setView('details'); }} className="btn-icon-action view">
-                                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                                        <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
                                                         Details
                                                     </button>
                                                     {pendingStatuses.includes(entry.status) && (
                                                         <>
                                                             <button onClick={() => handleEdit(entry)} className="btn-icon-action edit">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                                                <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Edit
                                                             </button>
                                                             <button onClick={() => handleDelete(entry.id)} className="btn-icon-action delete">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                                                                <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Delete
                                                             </button>
                                                         </>
@@ -280,8 +296,10 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan="7" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                                            No {statusTab === 'PENDING' ? 'pending' : 'verified'} entries found for this plant.
+                                        <td colSpan="7" style={{ padding: 0, border: 0 }}>
+                                            <EmptyState
+                                                title={statusTab === 'PENDING' ? 'No pending baselines' : 'No verified baselines yet'}
+                                                hint={statusTab === 'PENDING' ? 'Use Add baseline to record the approved values for a pad type' : 'Baselines appear here once the IE verifies them'} />
                                         </td>
                                     </tr>
                                 )}
@@ -291,57 +309,57 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>
             ) : view === 'form' ? (
                 <div className="form-container fade-in">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '800' }}>
-                            {editingEntry ? 'Modify Baseline Values' : 'Submit Baseline Values'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
+                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '16px', fontWeight: 600 }}>
+                            {editingEntry ? 'Edit baseline' : 'Add baseline'}
                         </h3>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.4rem 1rem' }}>Cancel</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
                     </div>
 
                     <form onSubmit={handleSubmit}>
-                        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
                             <div className="form-group">
-                                <label className="form-label">Rail Pad Type Selection</label>
-                                <select className="form-select" value={padType} onChange={(e) => setPadType(e.target.value)} required >
-                                    <option value="">Select Type</option>
+                                <label className="form-label">Rail pad type</label>
+                                <SelectMenu className="form-select" value={padType} onChange={(e) => setPadType(e.target.value)} required >
+                                    <option value="">Select pad type</option>
                                     {padTypes.map(t => <option key={t} value={t}>{t}</option>)}
-                                </select>
+                                </SelectMenu>
                             </div>
                         </div>
 
                         {padType && (
                             <div style={{ marginTop: '24px' }}>
-                                <div className="form-grid" style={{ gridTemplateColumns: 'repeat(5, 1fr)' }}>
+                                <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
                                     <div className="form-group">
-                                        <label className="form-label">Appr. Ash Content {isCGRSP(padType) ? '(A-Hard Side) (%)' : '(%)'}</label>
+                                        <label className="form-label">Approved ash content {isCGRSP(padType) ? '(A, hard side) (%)' : '(%)'}</label>
                                         <input type="number" step="0.01" className="form-input" value={formData.ashA} onChange={(e) => handleFieldChange('ashA', e.target.value)} required />
                                         {errors.ashA && <div className="error-msg-sm">{errors.ashA}</div>}
                                     </div>
                                     <div className="form-group">
-                                        <label className="form-label">Appr. Specific Gravity {isCGRSP(padType) ? '(A)' : ''}</label>
+                                        <label className="form-label">Approved specific gravity {isCGRSP(padType) ? '(A)' : ''}</label>
                                         <input type="number" step="0.01" className="form-input" value={formData.sgA} onChange={(e) => handleFieldChange('sgA', e.target.value)} required />
                                         {errors.sgA && <div className="error-msg-sm">{errors.sgA}</div>}
                                     </div>
                                     {isCGRSP(padType) && (
                                         <>
                                             <div className="form-group">
-                                                <label className="form-label">Appr. Ash Content (B-Soft Side) (%)</label>
+                                                <label className="form-label">Approved ash content (B, soft side) (%)</label>
                                                 <input type="number" step="0.01" className="form-input" value={formData.ashB} onChange={(e) => handleFieldChange('ashB', e.target.value)} required />
                                                 {errors.ashB && <div className="error-msg-sm">{errors.ashB}</div>}
                                             </div>
                                             <div className="form-group">
-                                                <label className="form-label">Appr. Specific Gravity (B)</label>
+                                                <label className="form-label">Approved specific gravity (B)</label>
                                                 <input type="number" step="0.01" className="form-input" value={formData.sgB} onChange={(e) => handleFieldChange('sgB', e.target.value)} required />
                                                 {errors.sgB && <div className="error-msg-sm">{errors.sgB}</div>}
                                             </div>
                                         </>
                                     )}
                                     <div className="form-group">
-                                        <label className="form-label">Approval Reference (Letter No.)</label>
+                                        <label className="form-label">Approval letter no.</label>
                                         <input className="form-input" value={formData.refNo} onChange={(e) => setFormData({ ...formData, refNo: e.target.value })} required />
                                     </div>
                                     <div className="form-group">
-                                        <label className="form-label">Approval Date</label>
+                                        <label className="form-label">Approval date</label>
                                         <input type="date" className="form-input" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} required />
                                     </div>
                                 </div>
@@ -349,27 +367,27 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                         )}
 
                         <div className="form-actions">
-                            <button type="submit" className="btn-primary" disabled={Object.keys(errors).length > 0 || !padType || isSaving}>
-                                {isSaving ? 'Saving...' : (editingEntry ? 'Update Baseline' : 'Submit Baseline')}
+                            <button type="submit" className="btn-primary" style={{ minWidth: '160px', justifyContent: 'center' }} disabled={Object.keys(errors).length > 0 || !padType || isSaving}>
+                                {isSaving && <span className="ash-spinner" aria-hidden="true" />}
+                                {isSaving ? 'Saving…' : (editingEntry ? 'Update baseline' : 'Submit baseline')}
                             </button>
                         </div>
                     </form>
                 </div>
             ) : (
-                <div className="details-container fade-in" style={{ background: '#fff', padding: '24px', borderRadius: '12px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-sm)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
+                <div className="details-container fade-in" style={{ background: '#fff', padding: '20px', borderRadius: '12px', border: '1px solid var(--border-color)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
                         <div>
-                            <h3 style={{ margin: 0, color: 'var(--primary-color)', fontSize: '1.25rem', fontWeight: '800' }}>Baseline Details</h3>
-                            <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>Approved chemical fingerprint values</p>
+                            <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '16px', fontWeight: 600 }}>Baseline details</h3>
+                            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: 'var(--text-muted)' }}>Approved values for this pad type</p>
                         </div>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.5rem 1.5rem', fontWeight: '700' }}>Back to List</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back
+                        </button>
                     </div>
 
                 <div className="details-card fade-in">
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>1</span>
-                        Identification & Status
-                    </div>
+                    <SectionTitle n={1}>Identification and status</SectionTitle>
                     <div className="info-grid">
                         <div className="info-item">
                             <div className="info-label">Rail Pad Type</div>
@@ -388,51 +406,48 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                             <div className="info-value">{selectedEntry?.approvalRefNo}</div>
                         </div>
                         <div className="info-item">
-                            <div className="info-label">Approval Date</div>
+                            <div className="info-label">Approval date</div>
                             <div className="info-value">{selectedEntry?.approvalDate}</div>
                         </div>
                     </div>
 
                     <div className="section-divider"></div>
 
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>2</span>
-                        Approved Parameters
-                    </div>
+                    <SectionTitle n={2}>Approved values</SectionTitle>
 
                     <div className="params-grid">
                         <div className="param-box">
                             <div className="param-box-header">
-                                <span>📉</span>
-                                <h4>Approved Ash Content</h4>
+                                <Percent size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b' }} />
+                                <h4>Approved ash content</h4>
                             </div>
                             <div style={{ padding: '16px 0' }}>
-                                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                                <div style={{ fontSize: '24px', fontWeight: 600, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>
                                     {selectedEntry?.ashContentA}%
                                     {isCGRSP(selectedEntry?.padType) && selectedEntry?.ashContentB && (
-                                        <span style={{ color: 'var(--primary-color)', marginLeft: '8px' }}>/ {selectedEntry?.ashContentB}%</span>
+                                        <span style={{ color: '#64748b', marginLeft: '8px' }}>/ {selectedEntry?.ashContentB}%</span>
                                     )}
                                 </div>
-                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                                    {isCGRSP(selectedEntry?.padType) ? 'A-Side / B-Side Ash Content' : 'Approved Ash Content Percentage'}
+                                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                    {isCGRSP(selectedEntry?.padType) ? 'A side / B side' : 'Approved ash content'}
                                 </div>
                             </div>
                         </div>
 
                         <div className="param-box">
                             <div className="param-box-header">
-                                <span>⚖️</span>
-                                <h4>Specific Gravity</h4>
+                                <Scale size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b' }} />
+                                <h4>Specific gravity</h4>
                             </div>
                             <div style={{ padding: '16px 0' }}>
-                                <div style={{ fontSize: '1.75rem', fontWeight: '800', color: 'var(--text-main)' }}>
+                                <div style={{ fontSize: '24px', fontWeight: 600, color: 'var(--text-main)', fontVariantNumeric: 'tabular-nums' }}>
                                     {selectedEntry?.specificGravityA}
                                     {isCGRSP(selectedEntry?.padType) && selectedEntry?.specificGravityB && (
-                                        <span style={{ color: 'var(--primary-color)', marginLeft: '8px' }}>/ {selectedEntry?.specificGravityB}</span>
+                                        <span style={{ color: '#64748b', marginLeft: '8px' }}>/ {selectedEntry?.specificGravityB}</span>
                                     )}
                                 </div>
-                                <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '4px' }}>
-                                    {isCGRSP(selectedEntry?.padType) ? 'A-Side / B-Side S.G.' : 'Approved Specific Gravity Value'}
+                                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                                    {isCGRSP(selectedEntry?.padType) ? 'A side / B side' : 'Approved specific gravity'}
                                 </div>
                             </div>
                         </div>
@@ -440,13 +455,44 @@ const ApprovedAshSG = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>
 
                     {isCGRSP(selectedEntry?.padType) && (
-                        <div style={{ marginTop: '24px', padding: '16px', background: '#f0f9ff', borderRadius: '12px', border: '1px solid #bae6fd', fontSize: '12px', color: '#0369a1', lineHeight: '1.5' }}>
-                            <strong style={{ display: 'block', marginBottom: '4px' }}>Note on Multi-Layer Composition:</strong>
-                            The values shown above are represented as <b>Layer A (Hard) / Layer B (Soft)</b>. For monitoring purposes, individual layer values must be verified against their respective baselines.
+                        <div style={{ marginTop: '20px', padding: '12px 16px', background: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '13px', color: '#475569', lineHeight: 1.5, display: 'flex', gap: '8px', alignItems: 'flex-start' }}>
+                            <Info size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b', flexShrink: 0, marginTop: 2 }} />
+                            <span>Values are shown as layer A (hard) / layer B (soft). Each layer is checked against its own baseline.</span>
                         </div>
                     )}
                 </div>
             )}
+
+            {notification && createPortal(
+                <div role="status" style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 99999, width: 'min(420px, calc(100vw - 48px))',
+                    padding: '12px 16px', borderRadius: '12px', background: '#fff', border: '1px solid #e2e8f0',
+                    boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)', display: 'flex', alignItems: 'flex-start', gap: '12px', boxSizing: 'border-box' }}>
+                    {notification.type === 'success'
+                        ? <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#16a34a', flexShrink: 0, marginTop: 1 }} />
+                        : <AlertCircle size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontWeight: 600, fontSize: '14px', color: '#1e293b' }}>{notification.type === 'success' ? 'Done' : 'Attention'}</span>
+                        <span style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.4 }}>{notification.message}</span>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            <ConfirmDialog
+                open={pendingDeleteId !== null}
+                title="Delete this baseline?"
+                message="The approved ash and S.G. values for this pad type will be removed. This cannot be undone."
+                confirmLabel="Delete baseline"
+                tone="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDeleteId(null)}
+            />
+            <style>{`
+                .ash-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+                  animation: ash-spin 700ms linear infinite; }
+                @keyframes ash-spin { to { transform: rotate(360deg); } }
+                @media (prefers-reduced-motion: reduce) { .ash-spinner { animation-duration: 1.5s; } }
+            `}</style>
         </div>
     );
 };

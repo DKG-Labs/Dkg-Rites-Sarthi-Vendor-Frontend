@@ -1,18 +1,11 @@
 import React from 'react';
+import EmptyState from '../../../components/common/EmptyState';
 import { isEditable } from './inventoryUtils';
 
 const InventoryTable = ({ entries, columns, onEdit, onDelete }) => {
     if (!entries || entries.length === 0) {
         return (
-            <div style={{
-                textAlign: 'center', padding: '40px 24px',
-                background: '#fafafa', borderRadius: '12px',
-                border: '1px dashed var(--border-color)', color: 'var(--text-muted)'
-            }}>
-                <div style={{ fontSize: '2rem', marginBottom: '8px' }}>📋</div>
-                <div style={{ fontWeight: '600', fontSize: 'var(--fs-sm)' }}>No entries yet</div>
-                <div style={{ fontSize: '11px', marginTop: '4px' }}>Click "Add New Entry" to log your first receipt.</div>
-            </div>
+            <EmptyState title="No entries yet" hint="Use Add New Entry to log the first receipt" />
         );
     }
 

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import SelectMenu from './SelectMenu';
 
 const colors = { ink: '#172033', muted: '#64748b', border: '#dbe5f1', blue: '#2563eb', pale: '#f5f8fc', red: '#b42318' };
 const buttonBase = { border: 0, background: 'transparent', font: 'inherit', cursor: 'pointer' };
@@ -337,7 +338,7 @@ const VendorAccountMenu = ({ apiBaseUrl, vendorType = 'railpad', vendorName, ven
     <label key={name} style={labelStyle}>{label}<input type={type} step={type === 'number' ? 'any' : undefined} value={value ?? ''} readOnly={readOnly} onChange={event => onChange(type === 'number' && event.target.value === '' ? null : event.target.value)} style={{ ...inputStyle, background: readOnly ? '#f1f5f9' : '#fff', color: readOnly ? colors.muted : colors.ink }} /></label>
   );
   const renderRegistrationStatus = (label, name, value, onChange) => (
-    <label key={name} style={labelStyle}>{label}<select value={value || 'Active'} onChange={event => onChange(event.target.value)} style={{ ...inputStyle, background: '#fff', color: colors.ink }}><option value="Active">Active</option><option value="Inactive">Inactive</option></select></label>
+    <label key={name} style={labelStyle}>{label}<SelectMenu value={value || 'Active'} onChange={event => onChange(event.target.value)} style={{ ...inputStyle, background: '#fff', color: colors.ink }}><option value="Active">Active</option><option value="Inactive">Inactive</option></SelectMenu></label>
   );
   const name = registrationDetails?.companyName || profile?.fullName || vendorName || 'Vendor';
   const code = registrationDetails?.vendorCode || profile?.employeeCode || profile?.employeeNumber || vendorCode || profile?.loginId || '-';

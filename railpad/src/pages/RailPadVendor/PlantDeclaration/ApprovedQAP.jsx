@@ -1,6 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { approvedQAPService } from '../../../services/approvedQAPService';
+import { ChevronDown, Plus, Pencil, ArrowLeft, Info, CheckCircle2, AlertCircle } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 const PAD_TYPES = ["6.00mm GRSP", "10.00mm GRSP", "6.20mm CGRSP", "10.00mm CGRSP", "6.00mm NCRGRSP", "10.00mm NCRGRSP"];
 const APPROVING_AUTHORITIES = ["RDSO", "Zonal Railway", "Ministry of Railways", "Other"];
@@ -43,6 +47,47 @@ const summarizeMoulding = (params) => {
     return parts.join(' | ') || '—';
 };
 
+/* ── Section title: step marker + sentence-case heading (quiet, outlined — FRONTEND_DESIGN_RULES §1.3) ── */
+const SectionTitle = ({ step, children }) => (
+    <div className="qap-section-title">
+        <span className="qap-step" aria-hidden="true">{step}</span>
+        <h3>{children}</h3>
+    </div>
+);
+
+/* Validity date in the past (IST date strings yyyy-mm-dd) */
+const isExpired = (date) => {
+    if (!date) return false;
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    return new Date(`${date}T00:00:00`) < today;
+};
+
+const QAP_CSS = `
+    .qap-title { font-size: 20px; font-weight: 600; color: #1e293b; margin: 0 0 4px; }
+    .qap-sub { font-size: 13px; color: #64748b; margin: 0; }
+    .qap-section-title { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
+    .qap-section-title h3 { margin: 0; font-size: 14px; font-weight: 600; color: #1e293b; }
+    .qap-step { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #cbd5e1; color: #64748b; font-size: 11px; font-weight: 600;
+      display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .qap-subhead { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: #334155; }
+    /* Fields fit the width: 5 across on wide screens, fewer on tablets, 1 on phones */
+    .qap-grid { display: grid !important; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; gap: 12px 16px !important; }
+    .qap-empty { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 20px; border: 1px dashed #cbd5e1;
+      border-radius: 10px; background: #fff; color: #64748b; font-size: 13px; text-align: center; }
+    .qap-toast { position: fixed; top: 20px; right: 20px; z-index: 100001; display: flex; align-items: flex-start; gap: 8px;
+      max-width: min(420px, calc(100vw - 40px)); padding: 12px 16px; border-radius: 10px; font-size: 13px; font-weight: 500;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.10); animation: qap-fade 200ms cubic-bezier(0.2, 0, 0, 1); }
+    .qap-toast.is-success { background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0; }
+    .qap-toast.is-error { background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+    .qap-toast svg { flex-shrink: 0; margin-top: 1px; }
+    .qap-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+      animation: qap-spin 700ms linear infinite; }
+    @keyframes qap-fade { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+    @keyframes qap-spin { to { transform: rotate(360deg); } }
+    @media (max-width: 640px) { .qap-grid { grid-template-columns: 1fr !important; } }
+    @media (prefers-reduced-motion: reduce) { .qap-toast { animation: none; } .qap-spinner { animation-duration: 1.5s; } }
+`;
+
 /* ── Multi-select Dropdown ─────────────────────────────────────────────── */
 const MultiSelect = ({ options, selected, onChange }) => {
     const [open, setOpen] = useState(false);
@@ -71,21 +116,22 @@ const MultiSelect = ({ options, selected, onChange }) => {
                     flexWrap: 'wrap',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '10px 14px',
-                    border: open ? '1px solid var(--primary-color)' : '1px solid #cbd5e1',
+                    padding: '6px 12px',
+                    border: open ? '1px solid #3b82f6' : '1px solid #cbd5e1',
                     borderRadius: '8px',
                     background: '#fff',
                     cursor: 'pointer',
-                    minHeight: '42px',
-                    boxShadow: open ? '0 0 0 3px rgba(33,128,141,0.1)' : 'none',
-                    transition: 'all 0.2s'
+                    minHeight: '40px',
+                    boxSizing: 'border-box',
+                    boxShadow: open ? '0 0 0 3px rgba(59,130,246,0.12)' : 'none',
+                    transition: 'border-color 150ms cubic-bezier(0.2, 0, 0, 1), box-shadow 150ms cubic-bezier(0.2, 0, 0, 1)'
                 }}
             >
-                {selected.length === 0 && <span style={{ color: '#94a3b8', fontSize: '14px' }}>Select pad types...</span>}
+                {selected.length === 0 && <span style={{ color: '#94a3b8', fontSize: '13px' }}>Select pad types</span>}
                 {selected.map(s => (
                     <span key={s} style={{
-                        background: 'rgba(33,128,141,0.1)',
-                        color: 'var(--primary-color)',
+                        background: '#eff6ff',
+                        color: '#1d4ed8',
                         padding: '4px 10px',
                         borderRadius: '6px',
                         fontSize: '12px',
@@ -101,7 +147,7 @@ const MultiSelect = ({ options, selected, onChange }) => {
                         >×</span>
                     </span>
                 ))}
-                <span style={{ marginLeft: 'auto', color: '#94a3b8', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }}>▼</span>
+                <ChevronDown size={16} strokeWidth={1.5} aria-hidden="true" style={{ marginLeft: 'auto', color: '#94a3b8', transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms cubic-bezier(0.2, 0, 0, 1)' }} />
             </div>
             {open && (
                 <div style={{
@@ -129,8 +175,8 @@ const MultiSelect = ({ options, selected, onChange }) => {
                                 padding: '10px 12px',
                                 borderRadius: '6px',
                                 cursor: 'pointer',
-                                background: selected.includes(opt) ? 'rgba(33,128,141,0.05)' : 'transparent',
-                                transition: 'background 0.2s'
+                                background: selected.includes(opt) ? '#eff6ff' : 'transparent',
+                                transition: 'background-color 150ms cubic-bezier(0.2, 0, 0, 1)'
                             }}
                             onMouseEnter={e => !selected.includes(opt) && (e.currentTarget.style.background = '#f8fafc')}
                             onMouseLeave={e => !selected.includes(opt) && (e.currentTarget.style.background = 'transparent')}
@@ -139,7 +185,7 @@ const MultiSelect = ({ options, selected, onChange }) => {
                                 width: '18px',
                                 height: '18px',
                                 border: selected.includes(opt) ? 'none' : '2px solid #cbd5e1',
-                                background: selected.includes(opt) ? 'var(--primary-color)' : '#fff',
+                                background: selected.includes(opt) ? '#2563eb' : '#fff',
                                 borderRadius: '4px',
                                 display: 'flex',
                                 alignItems: 'center',
@@ -171,39 +217,20 @@ const ProductParamsBlock = ({ form, onChange }) => {
 
     return (
         <div style={{
-            border: '1px solid rgba(66,129,140,0.2)',
-            borderRadius: '14px',
+            border: '1px solid #e2e8f0',
+            borderRadius: '12px',
             overflow: 'hidden',
-            marginBottom: '20px',
-            background: '#fff',
-            boxShadow: '0 1px 4px rgba(33,128,141,0.06)'
+            marginBottom: '16px',
+            background: '#fff'
         }}>
-            {/* Header */}
-            <div style={{
-                background: 'linear-gradient(135deg, rgba(33,128,141,0.08) 0%, rgba(33,128,141,0.03) 100%)',
-                padding: '10px 18px',
-                borderBottom: '1px solid rgba(66,129,140,0.15)',
-                display: 'flex', alignItems: 'center', gap: '10px'
-            }}>
-                <div style={{
-                    width: '8px', height: '8px', borderRadius: '50%',
-                    background: 'var(--primary-color)', flexShrink: 0
-                }} />
-                <span style={{ fontWeight: '800', fontSize: '13px', color: 'var(--primary-color)' }}>
-                    Process Limits for Selected Pad Types
-                </span>
+            {/* Header: a quiet surface step, no gradient */}
+            <div style={{ background: '#f8fafc', padding: '10px 16px', borderBottom: '1px solid #e2e8f0' }}>
+                <span style={{ fontWeight: 600, fontSize: '14px', color: '#1e293b' }}>Process limits for the selected pad types</span>
             </div>
 
-            <div style={{ padding: '18px' }}>
-                <div style={{
-                    fontSize: '10px', fontWeight: '800', textTransform: 'uppercase',
-                    letterSpacing: '0.08em', color: '#7c5c2e',
-                    background: '#fdf8e6', padding: '6px 12px', borderRadius: '6px',
-                    marginBottom: '14px', display: 'inline-block'
-                }}>
-                    🔄 Mixing Parameters
-                </div>
-                <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px', marginBottom: '20px' }}>
+            <div style={{ padding: '16px' }}>
+                <div className="qap-subhead">Mixing</div>
+                <div className="form-grid qap-grid" style={{ marginBottom: '20px' }}>
                     <div className="form-group">
                         <label className="form-label">Min Mixing Time (min)</label>
                         {field('minMixingTime')}
@@ -226,15 +253,8 @@ const ProductParamsBlock = ({ form, onChange }) => {
                     </div>
                 </div>
 
-                <div style={{
-                    fontSize: '10px', fontWeight: '800', textTransform: 'uppercase',
-                    letterSpacing: '0.08em', color: '#1a5276',
-                    background: '#eaf4fb', padding: '6px 12px', borderRadius: '6px',
-                    marginBottom: '14px', display: 'inline-block'
-                }}>
-                    🏭 Moulding Parameters
-                </div>
-                <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px' }}>
+                <div className="qap-subhead">Moulding</div>
+                <div className="form-grid qap-grid">
                     <div className="form-group">
                         <label className="form-label">Min Curing Time (min)</label>
                         {field('minCuringTime')}
@@ -344,21 +364,30 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
         setView('form');
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Delete this QAP entry?')) {
-            try {
-                await approvedQAPService.delete(id);
-                onRefresh();
-            } catch (error) {
-                alert('Error deleting entry: ' + error.message);
-            }
+    // Results as toasts and delete through the styled ConfirmDialog — never alert / confirm (FRONTEND_DESIGN_RULES §1.4)
+    const [toast, setToast] = useState(null);
+    const notify = (message, type = 'success') => {
+        setToast({ message, type });
+        setTimeout(() => setToast(null), 3500);
+    };
+    const [pendingDelete, setPendingDelete] = useState(null);
+    const handleDelete = (id) => setPendingDelete(entries.find(e => e.id === id) || { id });
+    const confirmDelete = async () => {
+        try {
+            await approvedQAPService.delete(pendingDelete.id);
+            onRefresh();
+            notify('QAP entry deleted');
+        } catch (error) {
+            notify('Could not delete the QAP entry: ' + error.message, 'error');
+        } finally {
+            setPendingDelete(null);
         }
     };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
         if (form.selectedPadTypes.length === 0) {
-            alert('Please select at least one Rail Pad Type.');
+            notify('Select at least one rail pad type', 'error');
             return;
         }
 
@@ -404,34 +433,64 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
 
             onRefresh();
             setView('list');
+            notify(editingId ? 'QAP entry updated' : 'QAP entry submitted');
             setEditingId(null);
         } catch (error) {
-            alert('Error saving entry: ' + error.message);
+            notify('Could not save the QAP entry: ' + error.message, 'error');
         } finally {
             setIsSaving(false);
         }
     };
 
+    // Toast + delete confirmation, rendered by every view below
+    const overlays = (
+        <>
+            {toast && (
+                <div role="status" className={`qap-toast is-${toast.type}`}>
+                    {toast.type === 'error'
+                        ? <AlertCircle size={16} strokeWidth={1.5} aria-hidden="true" />
+                        : <CheckCircle2 size={16} strokeWidth={1.5} aria-hidden="true" />}
+                    <span>{toast.message}</span>
+                </div>
+            )}
+            <ConfirmDialog
+                open={pendingDelete !== null}
+                title="Delete this QAP entry?"
+                message="The QAP entry and its process limits will be removed. This cannot be undone."
+                detail={pendingDelete?.qapNo ? `QAP no. ${pendingDelete.qapNo}` : undefined}
+                confirmLabel="Delete entry"
+                tone="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDelete(null)}
+            />
+            <style>{QAP_CSS}</style>
+        </>
+    );
+
     if (view === 'view') {
         const entry = entries.find(e => e.id === editingId);
         return (
             <div className="fade-in">
-                <div className="section-header" style={{ marginBottom: '24px' }}>
-                    <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>QAP Details</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>QAP No: <strong>{entry?.qapNo}</strong></p>
+                {overlays}
+                <div className="section-header" style={{ marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ minWidth: 0 }}>
+                        <h2 className="qap-title">QAP details</h2>
+                        <p className="qap-sub">QAP no. <strong style={{ color: '#1e293b', fontWeight: 600 }}>{entry?.qapNo}</strong></p>
                     </div>
-                    <div style={{ display: 'flex', gap: '10px' }}>
-                        {entry && pendingStatuses.includes(entry.status) && <button className="btn-primary" onClick={() => openEdit(entry)}>Edit</button>}
-                        <button className="btn-secondary" onClick={() => setView('list')}>Back to List</button>
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        {entry && pendingStatuses.includes(entry.status) && (
+                            <button type="button" className="btn-primary" onClick={() => openEdit(entry)}>
+                                <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />Edit
+                            </button>
+                        )}
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" />Back to list
+                        </button>
                     </div>
                 </div>
 
                 <div className="details-card fade-in">
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>A</span>
-                        QAP Document Details
-                    </div>
+                    <SectionTitle step="A">QAP document details</SectionTitle>
                     <div className="info-grid">
                         <div className="info-item">
                             <div className="info-label">QAP No.</div>
@@ -451,28 +510,28 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                         </div>
                         <div className="info-item">
                             <div className="info-label">Validity Date</div>
-                            <div className="info-value" style={{ color: 'var(--color-danger)' }}>{entry?.validityDate}</div>
+                            {/* Red only once the QAP has expired */}
+                            <div className="info-value" style={{ color: isExpired(entry?.validityDate) ? '#dc2626' : undefined }}>
+                                {entry?.validityDate}{isExpired(entry?.validityDate) ? ' · expired' : ''}
+                            </div>
                         </div>
                     </div>
 
                     <div className="section-divider"></div>
 
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>B</span>
-                        Process Parameters
-                    </div>
+                    <SectionTitle step="B">Process parameters</SectionTitle>
 
-                    <div style={{ marginBottom: '20px' }}>
-                        <div style={{ fontSize: '12px', fontWeight: '600', color: 'var(--text-muted)', marginBottom: '8px' }}>Applied Rail Pad Types:</div>
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                    <div style={{ marginBottom: '16px' }}>
+                        <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '8px' }}>Applied rail pad types</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                             {entry?.productDetails?.map(d => (
                                 <span key={d.padType} style={{
-                                    background: 'rgba(33,128,141,0.08)',
-                                    color: 'var(--primary-color)',
-                                    padding: '6px 14px',
-                                    borderRadius: '20px',
+                                    background: '#eff6ff',
+                                    color: '#1d4ed8',
+                                    padding: '4px 10px',
+                                    borderRadius: '6px',
                                     fontSize: '12px',
-                                    fontWeight: '700'
+                                    fontWeight: 500
                                 }}>
                                     {d.padType}
                                 </span>
@@ -487,8 +546,7 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                                 <>
                                     <div className="param-box">
                                         <div className="param-box-header">
-                                            <span>🔄</span>
-                                            <h4>Mixing Parameters</h4>
+                                            <h4>Mixing</h4>
                                         </div>
                                         {[
                                             ['Min Time', params.minMixingTime !== null && params.minMixingTime !== undefined ? `${params.minMixingTime} min` : '—'],
@@ -505,8 +563,7 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     </div>
                                     <div className="param-box">
                                         <div className="param-box-header">
-                                            <span>🏭</span>
-                                            <h4>Moulding Parameters</h4>
+                                            <h4>Moulding</h4>
                                         </div>
                                         {[
                                             ['Min Cure Time', params.minCuringTime !== null && params.minCuringTime !== undefined ? `${params.minCuringTime} min` : '—'],
@@ -534,28 +591,26 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
     if (view === 'form') {
         return (
             <div className="fade-in">
-                <div className="section-header">
-                    <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>{editingId ? 'Edit QAP Entry' : 'Add New QAP Entry'}</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Declare approved QAP parameters for Rail Pads</p>
+                {overlays}
+                <div className="section-header" style={{ flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ minWidth: 0 }}>
+                        <h2 className="qap-title">{editingId ? 'Edit QAP entry' : 'New QAP entry'}</h2>
+                        <p className="qap-sub">Approved QAP limits for rail pad mixing and moulding</p>
                     </div>
-                    <button className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
+                    <button type="button" className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
                 </div>
 
                 <form onSubmit={handleSubmit}>
                     {/* Section A */}
-                    <div className="form-container fade-in" style={{ marginBottom: '20px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>A</span>
-                            QAP DOCUMENT DETAILS
-                        </div>
-                        <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '16px' }}>
+                    <div className="form-container fade-in" style={{ marginBottom: '16px' }}>
+                        <SectionTitle step="A">QAP document details</SectionTitle>
+                        <div className="form-grid qap-grid">
                             <div className="form-group"><label className="form-label">QAP No. *</label><input className="form-input" value={form.qapNo} onChange={e => setField('qapNo', e.target.value)} required /></div>
                             <div className="form-group"><label className="form-label">Approving Authority *</label>
-                                <select className="form-select" value={form.approvingAuthority} onChange={e => setField('approvingAuthority', e.target.value)} required>
+                                <SelectMenu className="form-select" value={form.approvingAuthority} onChange={e => setField('approvingAuthority', e.target.value)} required>
                                     <option value="">Select Authority</option>
                                     {APPROVING_AUTHORITIES.map(a => <option key={a} value={a}>{a}</option>)}
-                                </select>
+                                </SelectMenu>
                             </div>
                             <div className="form-group"><label className="form-label">Approval Date *</label><input type="date" className="form-input" value={form.approvalDate} onChange={e => setField('approvalDate', e.target.value)} required /></div>
                             <div className="form-group"><label className="form-label">Effective Date *</label><input type="date" className="form-input" value={form.effectiveDate} onChange={e => setField('effectiveDate', e.target.value)} required /></div>
@@ -563,35 +618,28 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                         </div>
                     </div>
 
-                    <div className="form-container fade-in" style={{ marginTop: '20px' }}>
-                        <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>B</span>
-                            PRODUCT SELECTION & PARAMETERS
-                        </div>
-                        <div className="form-group" style={{ maxWidth: '600px', marginBottom: '24px' }}>
-                            <label className="form-label">Rail Pad Type(s) *</label>
+                    <div className="form-container fade-in" style={{ marginTop: '16px' }}>
+                        <SectionTitle step="B">Pad types and process limits</SectionTitle>
+                        <div className="form-group" style={{ maxWidth: '600px', marginBottom: '20px' }}>
+                            <label className="form-label">Rail pad type(s) *</label>
                             <MultiSelect options={padTypeOptions} selected={form.selectedPadTypes} onChange={handlePadTypeChange} />
                         </div>
 
                         {form.selectedPadTypes.length > 0 ? (
                             <ProductParamsBlock form={form} onChange={handleParamChange} />
                         ) : (
-                            <div style={{
-                                padding: '24px',
-                                border: '1px dashed #cbd5e1',
-                                borderRadius: '12px',
-                                textAlign: 'center',
-                                color: '#64748b',
-                                background: '#f8fafc',
-                                fontSize: '13px'
-                            }}>
-                                ℹ️ Please select at least one Rail Pad Type to configure parameters.
+                            <div className="qap-empty">
+                                <Info size={18} strokeWidth={1.5} aria-hidden="true" />
+                                Select at least one rail pad type to enter its process limits
                             </div>
                         )}
                     </div>
 
                     <div className="form-actions">
-                        <button type="submit" className="btn-primary" disabled={isSaving}>{isSaving ? 'Saving...' : 'Submit QAP Entry'}</button>
+                        <button type="submit" className="btn-primary" disabled={isSaving} aria-busy={isSaving} style={{ minWidth: '180px' }}>
+                            {isSaving && <span className="qap-spinner" aria-hidden="true" />}
+                            {isSaving ? 'Saving…' : 'Submit QAP entry'}
+                        </button>
                     </div>
                 </form>
             </div>
@@ -626,39 +674,36 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
 
     return (
         <div className="fade-in">
+            {overlays}
             <div style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+                marginBottom: '16px'
             }}>
-                <div className="section-header" style={{ marginBottom: '24px' }}>
-                    <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Approved QAP Values</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Define master reference for process validation</p>
+                <div className="section-header" style={{ marginBottom: '16px', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ minWidth: 0 }}>
+                        <h2 className="qap-title">Approved QAP values</h2>
+                        <p className="qap-sub">Reference limits the IE checks process records against</p>
                     </div>
-                    <button className="btn-primary" onClick={openAdd}>+ Add New Entry</button>
+                    <button type="button" className="btn-primary" onClick={openAdd}>
+                        <Plus size={16} strokeWidth={1.5} aria-hidden="true" />Add new entry
+                    </button>
                 </div>
 
-                <div className="status-tabs-row" style={{ marginBottom: 0 }}>
-                    <button 
-                        onClick={() => setStatusTab('PENDING')} 
-                        className={`status-tab ${statusTab === 'PENDING' ? 'active' : ''}`}
-                    >
-                        <span className="dot pending"></span>
-                        Pending
-                        <span className="count-badge">{pendingCount}</span>
-                    </button>
-                    <button 
-                        onClick={() => setStatusTab('COMPLETED')} 
-                        className={`status-tab ${statusTab === 'COMPLETED' ? 'active' : ''}`}
-                    >
-                        <span className="dot success"></span>
-                        Verified
-                        <span className="count-badge">{verifiedCount}</span>
-                    </button>
+                {/* Pending / Verified: shared segmented control, pill glides to the selected status */}
+                <div className="seg" role="tablist" aria-label="Status" style={{ '--seg-count': 2, '--seg-index': statusTab === 'COMPLETED' ? 1 : 0, marginBottom: 0 }}>
+                    <span className="seg-pill" aria-hidden="true" />
+                    {[['PENDING', 'Pending', '#d97706', pendingCount], ['COMPLETED', 'Verified', '#16a34a', verifiedCount]].map(([id, label, dot, count]) => (
+                        <button key={id} type="button" role="tab" aria-selected={statusTab === id}
+                            className={`seg-btn${statusTab === id ? ' is-active' : ''}`} onClick={() => setStatusTab(id)}>
+                            <span className="seg-dot" style={{ background: dot }} aria-hidden="true" />
+                            {label}
+                            <span className="seg-count">{count}</span>
+                        </button>
+                    ))}
                 </div>
             </div>
 
@@ -677,11 +722,15 @@ const ApprovedQAP = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     <SkeletonRow />
                                 </>
                             ) : filteredEntries.length === 0 ? (
-                                    <tr><td colSpan={6} style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>No QAP entries found.</td></tr>
+                                    <tr><td colSpan={6} style={{ padding: 0, border: 0 }}>
+                                        <EmptyState
+                                            title={statusTab === 'COMPLETED' ? 'No verified QAP entries yet' : 'No pending QAP entries'}
+                                            hint={statusTab === 'COMPLETED' ? 'Entries appear here once the IE verifies them' : 'Use Add new entry to declare the approved QAP limits'} />
+                                    </td></tr>
                                 ) : (
                                     filteredEntries.map(entry => (
                                         <tr key={entry.id}>
-                                            <td style={{ fontWeight: '700', color: 'var(--primary-color)' }}>{entry.qapNo}</td>
+                                            <td style={{ fontWeight: 600, color: '#1e293b' }}>{entry.qapNo}</td>
                                             <td>{entry.productDetails?.map(d => d.padType).join(', ')}</td>
                                             <td style={{ fontSize: '11px' }}>{summarizeMixing(entry.productDetails?.[0])}</td>
                                             <td style={{ fontSize: '11px' }}>{summarizeMoulding(entry.productDetails?.[0])}</td>

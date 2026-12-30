@@ -44,12 +44,14 @@ const RailpadHost = () => {
         ? `http://${window.location.hostname}:5175/railpad/?${buildParams()}`
         : `/railpad/index.html?${buildParams()}`;
 
+    // The Rail Pad app is shown on its own (no main-app header above it), so the frame fills the whole window.
+    // Fixed + inset 0 also tracks the mobile browser bar, where 100vh would leave a gap or cut the bottom off.
     return (
-        <div style={{ width: '100%', height: 'calc(100vh - 64px)', overflow: 'hidden', border: 'none' }}>
+        <div style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: '#f8fafc' }}>
             <iframe
                 src={railpadUrl}
                 title="Railpad Dashboard"
-                style={{ width: '100%', height: '100%', border: 'none' }}
+                style={{ display: 'block', width: '100%', height: '100%', border: 'none' }}
                 allow="fullscreen"
             />
         </div>

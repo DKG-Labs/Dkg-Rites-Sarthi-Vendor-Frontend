@@ -8,6 +8,7 @@ import {
 import NCRGRSPSubDrawingsModal from './NCRGRSPSubDrawingsModal';
 import { NCRGRSP_CATALOG, resolveNcrgrspCatalogKey, normalizeDwg } from './ncrgrspCatalog';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
+import SelectMenu from '../../../components/common/SelectMenu';
 
 // ─── Constants & Master Drawing Catalog ────────────────────────────────────────
 const RAIL_PAD_TYPES = [
@@ -737,7 +738,7 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
                                     Type of Rail Pad <span style={{ color: '#ef4444' }}>*</span>
                                 </label>
                                 <div style={{ position: 'relative' }}>
-                                    <select
+                                    <SelectMenu
                                         value={railPadType}
                                         onChange={handleRailPadChange}
                                         style={{
@@ -756,7 +757,7 @@ const RaiseRailPadProcessCallForm = ({ srItem, poNo, plantId, vendorCode, onClos
                                     >
                                         <option value="" disabled>Select Type</option>
                                         {padTypeOptions.map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
+                                    </SelectMenu>
                                 </div>
                             </div>
                             <div>

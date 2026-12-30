@@ -600,3 +600,52 @@
 .rp-div-form .rp-div-upload-name { flex: 1; min-width: 0; font-size: 13px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rp-div-form .rp-div-upload.done .rp-div-upload-name { color: #15803d; font-weight: 600; }
 .rp-div-form .rp-div-help { display: block; margin-top: 6px; font-size: 12px; color: #64748b; }
+
+/* ── Rail Pad raise-diversion form: quiet light theme (FRONTEND_DESIGN_RULES §1.8–1.10) ── */
+.rp-div-form .diversion-modal-header { background: #fff; color: #0f172a; box-shadow: none; border-bottom: 1px solid #e2e8f0; }
+.rp-div-form .diversion-modal-close { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 8px; color: #64748b; background: transparent; transition: background-color 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .diversion-modal-close:hover { background: #f1f5f9; transform: none; }
+.rp-div-form .diversion-card { box-shadow: none; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px 20px; }
+.rp-div-form .diversion-card-title { font-size: 14px; font-weight: 600; color: #0f172a; text-transform: none; letter-spacing: 0; }
+.rp-div-form .diversion-form-label { font-size: 13px; font-weight: 500; color: #334155; text-transform: none; letter-spacing: 0; }
+.rp-div-form .searchable-select-trigger { transition: border-color 150ms cubic-bezier(0.2,0,0,1), box-shadow 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .searchable-select-trigger.active, .rp-div-form .searchable-select-trigger:focus,
+.rp-div-form .diversion-input:focus, .rp-div-form .diversion-textarea:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37, 99, 235, .15); outline: none; }
+.rp-div-form .searchable-select-option { transition: background-color 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .searchable-select-option.selected { background: #eff6ff; }
+.rp-div-form .searchable-select-ic-badge { font-weight: 500; letter-spacing: 0; }
+.rp-div-form .searchable-select-bal-badge { font-weight: 500; }
+.rp-div-form .searchable-select-search-icon { color: #94a3b8; flex-shrink: 0; }
+.rp-div-form .searchable-select-clear-btn { display: inline-flex; align-items: center; justify-content: center; }
+.rp-div-form .rp-div-type label { font-weight: 500; }
+.rp-div-form .rp-div-type input[type="radio"] { accent-color: #2563eb; }
+.rp-div-form .rp-div-icstrip { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; padding: 12px 16px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; }
+.rp-div-form .rp-div-icstrip-icon { width: 32px; height: 32px; border-radius: 50%; background: #fff; border: 1px solid #e2e8f0; color: #64748b; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.rp-div-form .rp-div-icstrip-btn { display: inline-flex; align-items: center; gap: 8px; }
+.rp-div-form .diversion-table-wrapper { box-shadow: none; border: 1px solid #e2e8f0; border-radius: 8px; }
+.rp-div-form .diversion-table th { background: #f8fafc; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.rp-div-form .diversion-table tbody tr { transition: background-color 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .diversion-table tbody tr:hover { background: #f8fafc; }
+.rp-div-form .rp-div-num { padding: 12px 16px; vertical-align: middle; font-variant-numeric: tabular-nums; color: #334155; }
+.rp-div-form .rp-div-upload:hover { border-color: #2563eb; background: #f8fafc; }
+.rp-div-form .rp-div-upload:focus-within { outline: 2px solid #2563eb; outline-offset: 2px; }
+.rp-div-form .rp-div-upload.done .rp-div-upload-name { font-weight: 500; }
+.rp-div-form .diversion-tab-btn { min-height: 40px; padding: 0 16px; border-radius: 8px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a; font-size: 14px; font-weight: 500; cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.2,0,0,1), border-color 150ms cubic-bezier(0.2,0,0,1), transform 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .diversion-tab-btn:hover:not(:disabled) { background: #f8fafc; border-color: #cbd5e1; }
+.rp-div-form .diversion-btn-primary { min-height: 40px; padding: 0 20px; border-radius: 8px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 500; box-shadow: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  transition: background-color 150ms cubic-bezier(0.2,0,0,1), transform 150ms cubic-bezier(0.2,0,0,1); }
+.rp-div-form .diversion-btn-primary:hover:not(:disabled) { background: #1d4ed8; transform: none; box-shadow: none; }
+.rp-div-form .diversion-btn-primary:disabled { background: #93c5fd; cursor: not-allowed; }
+.rp-div-form .diversion-btn-primary:active:not(:disabled), .rp-div-form .diversion-tab-btn:active:not(:disabled) { transform: scale(.98); }
+.rp-div-form .diversion-btn-primary:focus-visible, .rp-div-form .diversion-tab-btn:focus-visible, .rp-div-form .diversion-modal-close:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+.rp-div-form .rp-div-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin 700ms linear infinite; }
+@media (max-width: 640px) {
+  .rp-div-form .diversion-card { padding: 12px 16px; }
+  .rp-div-form .rp-div-icstrip-btn { width: 100%; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rp-div-form .rp-div-spinner { animation-duration: 1.5s; }
+  .rp-div-form .diversion-btn-primary, .rp-div-form .diversion-tab-btn { transition: none; }
+}

@@ -1,4 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { Plus } from 'lucide-react';
+import EmptyState from '../../../components/common/EmptyState';
 import { FormDate, FormSelect, FormInput } from './VirginMaterial';
 import { railRmService, RM_STATUS_LABEL, SUB_TYPES } from '../../../services/railRmService';
 
@@ -74,21 +76,22 @@ const RmConsumption = ({ category, title, vendorCode, plantId, onChanged }) => {
 
     return (
         <div className="fade-in">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <div>
-                    <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '800', color: 'var(--text-main)', margin: '0 0 4px 0' }}>{title} – Consumption</h2>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Log material consumed; IE verifies before stock is deducted</p>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '16px' }}>
+                <div style={{ minWidth: 0 }}>
+                    <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#1e293b', margin: '0 0 4px 0' }}>{title} – Consumption</h2>
+                    <p style={{ color: '#64748b', fontSize: '13px', margin: 0 }}>Log material consumed. The IE verifies each entry before stock is deducted</p>
                 </div>
                 {view === 'list' && (
-                    <button className="btn-primary" onClick={() => { setForm(EMPTY); setEditId(null); setErrors({}); setView('form'); }}>+ Add Consumption</button>
+                    <button type="button" className="btn-primary" onClick={() => { setForm(EMPTY); setEditId(null); setErrors({}); setView('form'); }}>
+                        <Plus size={16} strokeWidth={1.5} aria-hidden="true" />Add consumption
+                    </button>
                 )}
             </div>
 
             {view === 'list' ? (
                 !rows || rows.length === 0 ? (
-                    <div style={{ textAlign: 'center', padding: '40px 24px', background: '#fafafa', borderRadius: '12px', border: '1px dashed var(--border-color)', color: 'var(--text-muted)' }}>
-                        {!rows ? 'Loading consumption entries…' : 'No consumption entries yet'}
-                    </div>
+                    <EmptyState loading={!rows} title="No consumption entries yet"
+                        hint="Use Add consumption to log material used in production" />
                 ) : (
                     <div className="table-container">
                         <table style={{ minWidth: '700px' }}>
@@ -99,7 +102,7 @@ const RmConsumption = ({ category, title, vendorCode, plantId, onChanged }) => {
                                 {rows.map((r, i) => (
                                     <tr key={r.id}>
                                         <td>{i + 1}</td><td>{r.txnDate}</td><td>{r.materialSubType}</td><td>{r.usedFor}</td><td>{r.batchRef || '—'}</td>
-                                        <td style={{ fontWeight: 700 }}>{Number(r.quantity).toFixed(2)}</td>
+                                        <td style={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{Number(r.quantity).toFixed(2)}</td>
                                         <td><span style={{ ...statusStyle(r.status), padding: '3px 10px', borderRadius: '20px', fontSize: '11px', fontWeight: 600 }}>{RM_STATUS_LABEL[r.status] || r.status}</span></td>
                                         <td>{r.ieRemarks || '—'}</td>
                                         <td style={{ textAlign: 'right' }}>

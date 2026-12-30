@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Plus, ArrowLeft, Eye, Pencil, Trash2, FileText, Route, CheckCircle2, AlertCircle } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
 import { rawMaterialService } from '../../../services/rawMaterialService';
+import SelectMenu from '../../../components/common/SelectMenu';
+
+const SectionTitle = ({ n, children }) => (
+    <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ background: '#eff6ff', color: '#2563eb', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 500 }}>{n}</span>
+        {children}
+    </div>
+);
 
 const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
     const user = (() => {
@@ -27,6 +39,13 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
     const [selectedEntry, setSelectedEntry] = useState(null);
     const [editingEntry, setEditingEntry] = useState(null);
     const [activeCard, setActiveCard] = useState('');
+    const [notification, setNotification] = useState(null);
+    const [pendingDeleteId, setPendingDeleteId] = useState(null);
+
+    const notify = (message, type = 'success') => {
+        setNotification({ message, type });
+        setTimeout(() => setNotification(null), 3500);
+    };
 
     const getActiveCardFromMaterial = (mat) => {
         if (['Virgin Material', 'Carbon Black', 'Silica', 'Nylon Cord'].includes(mat)) return mat;
@@ -103,14 +122,17 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
         setView('form');
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this raw material source?')) {
-            try {
-                await rawMaterialService.delete(id);
-                onRefresh();
-            } catch (error) {
-                alert('Error deleting entry: ' + error.message);
-            }
+    // Delete asks through the styled ConfirmDialog (never window.confirm)
+    const handleDelete = (id) => setPendingDeleteId(id);
+    const confirmDelete = async () => {
+        try {
+            await rawMaterialService.delete(pendingDeleteId);
+            onRefresh();
+            notify('Raw material source deleted');
+        } catch (error) {
+            notify('Could not delete the entry: ' + error.message, 'error');
+        } finally {
+            setPendingDeleteId(null);
         }
     };
 
@@ -138,6 +160,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
             }
 
             onRefresh();
+            notify(editingEntry ? 'Raw material source updated' : 'Raw material source saved');
             setView('list');
             setFormData({
                 materialName: '',
@@ -149,7 +172,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
             setActiveCard('');
             setEditingEntry(null);
         } catch (error) {
-            alert('Error saving entry: ' + error.message);
+            notify('Could not save the entry: ' + error.message, 'error');
         } finally {
             setIsSaving(false);
         }
@@ -161,7 +184,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
     };
 
     const SkeletonRow = () => (
-        <tr style={{ animation: 'pulse 1.5s infinite ease-in-out' }}>
+        <tr aria-hidden="true">
             <td style={{ padding: '20px 12px' }}>
                 <div style={{ width: 120, height: 14, background: '#f1f5f9', borderRadius: 4, marginBottom: 6 }}></div>
                 <div style={{ width: 80, height: 10, background: '#f1f5f9', borderRadius: 4 }}></div>
@@ -188,43 +211,36 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
         <div className="fade-in">
             <div style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                marginBottom: '16px'
             }}>
-                <div className="section-header" style={{ marginBottom: view === 'list' ? '24px' : '0' }}>
+                <div className="section-header" style={{ marginBottom: view === 'list' ? '16px' : '0' }}>
                     <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Raw Material Source</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Establish traceability for virgin material and chemicals</p>
+                        <h2 style={{ fontSize: '20px', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px 0' }}>Raw Material Source</h2>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: 0 }}>Supplier and document traceability for rubber, fillers, cord and chemicals</p>
                     </div>
                     {view === 'list' && (
                         <button className="btn-primary" onClick={() => { setView('form'); setEditingEntry(null); setActiveCard(''); setFormData({ materialName: '', materialType: '', supplierName: '', docRefNo: '', docDate: '' }); }}>
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-                            Add New Entry
+                            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                            Add new entry
                         </button>
                     )}
                 </div>
 
                 {view === 'list' && (
-                    <div className="status-tabs-row" style={{ marginBottom: 0 }}>
-                        <button 
-                            onClick={() => setStatusTab('PENDING')}
-                            className={`status-tab ${statusTab === 'PENDING' ? 'active' : ''}`}
-                        >
-                            <span className="dot pending"></span>
-                            Pending
-                            <span className="count-badge">{pendingCount}</span>
-                        </button>
-                        <button 
-                            onClick={() => setStatusTab('COMPLETED')}
-                            className={`status-tab ${statusTab === 'COMPLETED' ? 'active' : ''}`}
-                        >
-                            <span className="dot success"></span>
-                            Verified
-                            <span className="count-badge">{verifiedCount}</span>
-                        </button>
+                    <div className="seg" role="tablist" aria-label="Status"
+                        style={{ '--seg-count': 2, '--seg-index': statusTab === 'COMPLETED' ? 1 : 0 }}>
+                        <span className="seg-pill" aria-hidden="true" />
+                        {[['PENDING', 'Pending', pendingCount, '#f59e0b'], ['COMPLETED', 'Verified', verifiedCount, '#16a34a']].map(([id, label, count, dot]) => (
+                            <button key={id} type="button" role="tab" aria-selected={statusTab === id}
+                                className={`seg-btn${statusTab === id ? ' is-active' : ''}`} onClick={() => setStatusTab(id)}>
+                                <span className="seg-dot" style={{ background: dot }} aria-hidden="true" />
+                                {label}
+                                <span className="seg-count">{count}</span>
+                            </button>
+                        ))}
                     </div>
                 )}
             </div>
@@ -255,7 +271,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                 ) : filteredEntries.length > 0 ? (
                                     filteredEntries.map(entry => (
                                         <tr key={entry.id}>
-                                            <td style={{ fontWeight: '600', color: 'var(--primary-color)' }}>
+                                            <td style={{ fontWeight: 500, color: 'var(--text-main)' }}>
                                                 {entry.materialName} {entry.materialType ? `(${entry.materialType})` : ''}
                                             </td>
                                             <td>{entry.supplierName}</td>
@@ -268,17 +284,17 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                             <td style={{ textAlign: 'center' }}>
                                                 <div className="action-buttons-group" style={{ justifyContent: 'center' }}>
                                                     <button onClick={() => handleViewDetails(entry)} className="btn-icon-action view">
-                                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                                                        <Eye size={16} strokeWidth={1.5} aria-hidden="true" />
                                                         Details
                                                     </button>
                                                     {pendingStatuses.includes(entry.status) && (
                                                         <>
                                                             <button onClick={() => handleEdit(entry)} className="btn-icon-action edit">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7M18.5 2.5a2.121 2.121 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                                                                <Pencil size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Edit
                                                             </button>
                                                             <button onClick={() => handleDelete(entry.id)} className="btn-icon-action delete">
-                                                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 6h18M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/></svg>
+                                                                <Trash2 size={16} strokeWidth={1.5} aria-hidden="true" />
                                                                 Delete
                                                             </button>
                                                         </>
@@ -289,8 +305,10 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                                            No {statusTab === 'PENDING' ? 'pending' : 'verified'} entries found for this plant.
+                                        <td colSpan="5" style={{ padding: 0, border: 0 }}>
+                                            <EmptyState
+                                                title={statusTab === 'PENDING' ? 'No pending sources' : 'No verified sources yet'}
+                                                hint={statusTab === 'PENDING' ? 'Use Add new entry to record a supplier and its document' : 'Entries appear here once the IE verifies them'} />
                                         </td>
                                     </tr>
                                 )}
@@ -300,40 +318,39 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>
             ) : view === 'form' ? (
                 <div className="form-container fade-in">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '800' }}>
-                            {editingEntry ? 'Modify Raw Material Source' : 'Add Raw Material Source'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap', marginBottom: '20px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
+                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '16px', fontWeight: 600 }}>
+                            {editingEntry ? 'Edit raw material source' : 'Add raw material source'}
                         </h3>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.4rem 1rem' }}>Cancel</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
                     </div>
 
                     <form onSubmit={handleSubmit}>
                         <div style={{ gridColumn: '1 / -1', marginBottom: '16px' }}>
                             <label className="form-label" style={{ marginBottom: '12px' }}>Select Material Category <span style={{ color: '#dc2626' }}>*</span></label>
-                            <div className="ie-tab-row" style={{
-                                display: 'grid',
-                                gridTemplateColumns: 'repeat(5, 1fr)',
-                                gap: '10px'
-                            }}>
+                            <div className="ie-tab-grid" role="radiogroup" aria-label="Material category">
                                 {MATERIAL_TABS.map(tab => (
-                                    <div
+                                    <button
+                                        type="button"
                                         key={tab.id}
+                                        role="radio"
+                                        aria-checked={activeCard === tab.id}
                                         className={`ie-tab-card ${activeCard === tab.id ? 'active' : ''}`}
                                         onClick={() => handleCardClick(tab.id)}
-                                        style={{ height: 'auto', padding: '16px' }}
+                                        style={{ height: 'auto', padding: '12px 16px' }}
                                     >
                                         <h3 style={{ fontSize: '13px', marginBottom: '4px' }}>{tab.title}</h3>
-                                        <p style={{ fontSize: '11px' }}>{tab.subtitle}</p>
-                                    </div>
+                                        <p style={{ fontSize: '12px' }}>{tab.subtitle}</p>
+                                    </button>
                                 ))}
                             </div>
                         </div>
 
-                        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
+                        <div className="form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
                             {activeCard === 'chemical' && (
                                 <div className="form-group">
                                     <label className="form-label">Ingredient Category <span style={{ color: '#dc2626' }}>*</span></label>
-                                    <select
+                                    <SelectMenu
                                         className="form-select"
                                         value={formData.materialName}
                                         onChange={handleMaterialChange}
@@ -343,7 +360,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                         {["Activator", "Accelerator", "Antioxidant", "Plasticizer"].map(m => (
                                             <option key={m} value={m}>{m}</option>
                                         ))}
-                                    </select>
+                                    </SelectMenu>
                                 </div>
                             )}
 
@@ -364,7 +381,7 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     placeholder="Enter type of raw material"
                                 />
                                 ) : (
-                                <select
+                                <SelectMenu
                                     className="form-select"
                                     value={formData.materialType}
                                     onChange={(e) => setFormData({ ...formData, materialType: e.target.value })}
@@ -376,10 +393,10 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     {formData.materialName && dependentOptions[formData.materialName].map(t => (
                                         <option key={t} value={t}>{t}</option>
                                     ))}
-                                </select>
+                                </SelectMenu>
                                 )}
                                 {formData.materialName === 'Silica' && (
-                                    <div style={{ color: '#0ea5e9', fontSize: '11px', fontWeight: '600', marginTop: '4px' }}>
+                                    <div style={{ color: '#64748b', fontSize: '12px', marginTop: '4px' }}>
                                         Verification not applicable (as per RB)
                                     </div>
                                 )}
@@ -416,18 +433,21 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
                             </div>
                         </div>
 
-                        <div style={{ marginTop: '32px', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="submit" className="btn-primary" style={{ padding: '0.8rem 3rem' }} disabled={isSaving}>
-                                {isSaving ? 'Saving...' : (editingEntry ? 'Update Entry' : 'Submit Entry')}
+                        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end' }}>
+                            <button type="submit" className="btn-primary" style={{ minWidth: '160px', justifyContent: 'center' }} disabled={isSaving}>
+                                {isSaving && <span className="rms-spinner" aria-hidden="true" />}
+                                {isSaving ? 'Saving…' : (editingEntry ? 'Update entry' : 'Submit entry')}
                             </button>
                         </div>
                     </form>
                 </div>
             ) : (
                 <div className="details-card fade-in">
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>1</span>
-                        Material Identification
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+                        <SectionTitle n={1}>Material identification</SectionTitle>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Back
+                        </button>
                     </div>
                     <div className="info-grid">
                         <div className="info-item">
@@ -454,15 +474,12 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
 
                     <div className="section-divider"></div>
 
-                    <div style={{ fontSize: '11px', fontWeight: '800', textTransform: 'uppercase', letterSpacing: '0.07em', color: 'var(--primary-color)', marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ background: 'var(--primary-color)', color: '#fff', width: '20px', height: '20px', borderRadius: '50%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '10px', fontWeight: '900' }}>2</span>
-                        Document Traceability
-                    </div>
+                    <SectionTitle n={2}>Document traceability</SectionTitle>
 
                     <div className="params-grid">
                         <div className="param-box">
                             <div className="param-box-header">
-                                <span>📄</span>
+                                <FileText size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b' }} />
                                 <h4>Reference Details</h4>
                             </div>
                             <div className="param-row">
@@ -477,20 +494,51 @@ const RawMaterialSource = ({ entries, setEntries, onRefresh, isLoading }) => {
 
                         <div className="param-box">
                             <div className="param-box-header">
-                                <span>🛤️</span>
+                                <Route size={16} strokeWidth={1.5} aria-hidden="true" style={{ color: '#64748b' }} />
                                 <h4>Traceability Timeline</h4>
                             </div>
                             <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', padding: '4px 0' }}>
                                 <div style={{ marginTop: '4px', width: '8px', height: '8px', borderRadius: '50%', background: 'var(--primary-color)', flexShrink: 0 }}></div>
                                 <div>
-                                    <div style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-main)' }}>Stock Verified</div>
-                                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>Verified against physical inventory and test certificates.</div>
+                                    <div style={{ fontSize: '13px', fontWeight: 500, color: 'var(--text-main)' }}>Stock verified</div>
+                                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>Verified against physical inventory and test certificates</div>
                                 </div>
                             </div>
                         </div>
                     </div>
                 </div>
             )}
+
+            {notification && createPortal(
+                <div role="status" style={{ position: 'fixed', top: '24px', right: '24px', zIndex: 99999, width: 'min(420px, calc(100vw - 48px))',
+                    padding: '12px 16px', borderRadius: '12px', background: '#fff', border: '1px solid #e2e8f0',
+                    boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)', display: 'flex', alignItems: 'flex-start', gap: '12px', boxSizing: 'border-box' }}>
+                    {notification.type === 'success'
+                        ? <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#16a34a', flexShrink: 0, marginTop: 1 }} />
+                        : <AlertCircle size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                        <span style={{ fontWeight: 600, fontSize: '14px', color: '#1e293b' }}>{notification.type === 'success' ? 'Done' : 'Attention'}</span>
+                        <span style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.4 }}>{notification.message}</span>
+                    </div>
+                </div>,
+                document.body
+            )}
+
+            <ConfirmDialog
+                open={pendingDeleteId !== null}
+                title="Delete this raw material source?"
+                message="The supplier and document details will be removed. This cannot be undone."
+                confirmLabel="Delete source"
+                tone="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDeleteId(null)}
+            />
+            <style>{`
+                .rms-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+                  animation: rms-spin 700ms linear infinite; }
+                @keyframes rms-spin { to { transform: rotate(360deg); } }
+                @media (prefers-reduced-motion: reduce) { .rms-spinner { animation-duration: 1.5s; } }
+            `}</style>
         </div>
     );
 };

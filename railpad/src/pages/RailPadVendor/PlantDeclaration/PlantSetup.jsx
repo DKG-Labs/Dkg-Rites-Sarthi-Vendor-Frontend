@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
+import { Plus, ArrowLeft, Factory, CheckCircle2, AlertCircle } from 'lucide-react';
+import ConfirmDialog from '../../../components/common/ConfirmDialog';
+import EmptyState from '../../../components/common/EmptyState';
 import { plantSetupService } from '../../../services/plantSetupService';
 import useRailpadDrawings from '../../../hooks/useRailpadDrawings';
 
@@ -126,15 +129,18 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
         setView('form');
     };
 
-    const handleDelete = async (id) => {
-        if (window.confirm('Are you sure you want to delete this plant unit?')) {
-            try {
-                await plantSetupService.delete(id);
-                onRefresh();
-                showNotification('Plant setup deleted successfully');
-            } catch (error) {
-                showNotification('Error deleting plant setup: ' + error.message, 'error');
-            }
+    // Delete asks through the styled ConfirmDialog (never window.confirm); the dialog waits for the request
+    const [pendingDeleteId, setPendingDeleteId] = useState(null);
+    const handleDelete = (id) => setPendingDeleteId(id);
+    const confirmDelete = async () => {
+        try {
+            await plantSetupService.delete(pendingDeleteId);
+            onRefresh();
+            showNotification('Plant setup deleted');
+        } catch (error) {
+            showNotification('Could not delete the plant setup: ' + error.message, 'error');
+        } finally {
+            setPendingDeleteId(null);
         }
     };
 
@@ -220,29 +226,24 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
         <div className="fade-in">
             <div style={{
                 background: '#fff',
-                padding: '24px',
-                borderRadius: '16px',
+                padding: '20px',
+                borderRadius: '12px',
                 border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 6px -1px rgba(0,0,0,0.05)',
-                marginBottom: '24px'
+                boxShadow: '0 1px 2px rgba(15,23,42,0.04)',
+                marginBottom: '16px'
             }}>
-                <div className="section-header" style={{ marginBottom: view === 'list' ? '24px' : '0' }}>
-                    <div>
-                        <h2 style={{ fontSize: 'var(--fs-xl)', fontWeight: '700', color: 'var(--text-main)', margin: '0 0 4px 0' }}>Plant Set Up</h2>
-                        <p style={{ color: 'var(--text-muted)', fontSize: '12px', margin: 0 }}>Manage plant units and RDSO approval details</p>
+                <div className="section-header" style={{ marginBottom: view === 'list' ? '16px' : '0', flexWrap: 'wrap', gap: '12px' }}>
+                    <div style={{ minWidth: 0 }}>
+                        <h2 style={{ fontSize: '20px', fontWeight: 600, color: '#1e293b', margin: '0 0 4px 0' }}>Plant Setup</h2>
+                        <p style={{ color: '#64748b', fontSize: '13px', margin: 0 }}>Plant units and RDSO approval details</p>
                     </div>
                     {view === 'list' && (
-                        <button 
-                            className="btn-primary" 
-                            title={(entries || []).length > 0 ? "Plant Setup already exists (only one setup allowed)" : "Add New Entry"}
-                            style={{
-                                opacity: (entries || []).length > 0 ? 0.65 : 1,
-                                cursor: (entries || []).length > 0 ? 'not-allowed' : 'pointer',
-                                background: (entries || []).length > 0 ? '#94a3b8' : undefined,
-                                borderColor: (entries || []).length > 0 ? '#94a3b8' : undefined,
-                                transform: (entries || []).length > 0 ? 'none' : undefined,
-                                boxShadow: (entries || []).length > 0 ? 'none' : undefined
-                            }}
+                        <button
+                            type="button"
+                            className="btn-primary"
+                            aria-disabled={(entries || []).length > 0}
+                            title={(entries || []).length > 0 ? 'A plant setup already exists (one per plant)' : 'Add new entry'}
+                            style={(entries || []).length > 0 ? { opacity: 0.55, cursor: 'not-allowed' } : undefined}
                             onClick={() => {
                                 if ((entries || []).length > 0) {
                                     showNotification("Plant setup already exists. Only one setup is allowed per plant.", "error");
@@ -260,75 +261,25 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                                 }]);
                             }}
                         >
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-                            Add New Entry
+                            <Plus size={16} strokeWidth={1.5} aria-hidden="true" />
+                            Add new entry
                         </button>
                     )}
                 </div>
 
                 {view === 'list' && (
-                    <div style={{ 
-                        display: 'flex', 
-                        gap: '12px', 
-                        background: 'rgba(241, 245, 249, 0.5)',
-                        padding: '8px',
-                        borderRadius: '12px',
-                        width: 'fit-content'
-                    }}>
-                        <button 
-                            onClick={() => setStatusTab('PENDING')}
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '10px',
-                                padding: '10px 20px',
-                                borderRadius: '10px',
-                                border: 'none',
-                                background: statusTab === 'PENDING' ? 'white' : 'transparent',
-                                color: statusTab === 'PENDING' ? 'var(--primary-color)' : 'var(--text-muted)',
-                                boxShadow: statusTab === 'PENDING' ? '0 4px 12px rgba(0,0,0,0.05)' : 'none',
-                                cursor: 'pointer',
-                                fontWeight: '700',
-                                fontSize: '13px',
-                                transition: 'all 0.2s'
-                            }}
-                        >
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#f59e0b' }}></span>
-                            Pending
-                            <span style={{ 
-                                background: 'rgba(66, 129, 140, 0.08)', 
-                                padding: '2px 8px', 
-                                borderRadius: '6px',
-                                fontSize: '11px'
-                            }}>{pendingCount}</span>
-                        </button>
-                        <button 
-                            onClick={() => setStatusTab('COMPLETED')}
-                            style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: '10px',
-                                padding: '10px 20px',
-                                borderRadius: '10px',
-                                border: 'none',
-                                background: statusTab === 'COMPLETED' ? 'white' : 'transparent',
-                                color: statusTab === 'COMPLETED' ? 'var(--primary-color)' : 'var(--text-muted)',
-                                boxShadow: statusTab === 'COMPLETED' ? '0 4px 12px rgba(0,0,0,0.05)' : 'none',
-                                cursor: 'pointer',
-                                fontWeight: '700',
-                                fontSize: '13px',
-                                transition: 'all 0.2s'
-                            }}
-                        >
-                            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#10b981' }}></span>
-                            Verified
-                            <span style={{ 
-                                background: 'rgba(66, 129, 140, 0.08)', 
-                                padding: '2px 8px', 
-                                borderRadius: '6px',
-                                fontSize: '11px'
-                            }}>{verifiedCount}</span>
-                        </button>
+                    // Pending / Verified: same segmented control as Inventory — the white pill glides to the selected status
+                    <div className="seg" role="tablist" aria-label="Status"
+                        style={{ '--seg-count': 2, '--seg-index': statusTab === 'COMPLETED' ? 1 : 0 }}>
+                        <span className="seg-pill" aria-hidden="true" />
+                        {[['PENDING', 'Pending', '#d97706', pendingCount], ['COMPLETED', 'Verified', '#16a34a', verifiedCount]].map(([id, label, dot, count]) => (
+                            <button key={id} type="button" role="tab" aria-selected={statusTab === id}
+                                className={`seg-btn${statusTab === id ? ' is-active' : ''}`} onClick={() => setStatusTab(id)}>
+                                <span className="seg-dot" style={{ background: dot }} aria-hidden="true" />
+                                {label}
+                                <span className="seg-count">{count}</span>
+                            </button>
+                        ))}
                     </div>
                 )}
             </div>
@@ -363,7 +314,7 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                                                 {user?.vendorName} ({user?.vendorCode})
                                             </td>
                                             <td>
-                                                <div style={{ fontWeight: '700', color: 'var(--text-main)' }}>{entry.numberOfUnits} Units</div>
+                                                <div style={{ fontWeight: 600, color: '#1e293b', fontVariantNumeric: 'tabular-nums' }}>{entry.numberOfUnits} units</div>
                                                 <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>{entry.shift} Shift</div>
                                             </td>
                                             <td>
@@ -398,8 +349,10 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                                     ))
                                 ) : (
                                     <tr>
-                                        <td colSpan="5" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-muted)' }}>
-                                            No {statusTab === 'PENDING' ? 'pending' : 'verified'} entries found for this plant.
+                                        <td colSpan="5" style={{ padding: 0, border: 0 }}>
+                                            <EmptyState
+                                                title={statusTab === 'PENDING' ? 'No pending entries' : 'No verified entries yet'}
+                                                hint={statusTab === 'PENDING' ? 'Use Add new entry to declare this plant' : 'Entries appear here once the IE verifies them'} />
                                         </td>
                                     </tr>
                                 )}
@@ -409,11 +362,11 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>
             ) : view === 'form' ? (
                 <div className="form-container fade-in">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-                        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: '1.05rem', fontWeight: '800' }}>
-                            {editingEntry ? 'Modify Plant Set Up' : 'Submit Plant Set Up'}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px' }}>
+                        <h3 style={{ margin: 0, color: '#1e293b', fontSize: '16px', fontWeight: 600 }}>
+                            {editingEntry ? 'Edit plant setup' : 'New plant setup'}
                         </h3>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.4rem 1rem' }}>Cancel</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>Cancel</button>
                     </div>
 
                     <form onSubmit={handleSubmit}>
@@ -546,34 +499,37 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                             </div>
                         ))}
 
-                        <div style={{ marginTop: '32px', display: 'flex', justifyContent: 'flex-end' }}>
-                            <button type="submit" className="btn-primary" style={{ padding: '0.8rem 3rem' }} disabled={isSaving}>
-                                {isSaving ? 'Saving...' : (editingEntry ? 'Update Entry' : 'Submit Declaration')}
+                        <div style={{ marginTop: '24px', display: 'flex', justifyContent: 'flex-end' }}>
+                            <button type="submit" className="btn-primary" style={{ minWidth: '180px' }} disabled={isSaving} aria-busy={isSaving}>
+                                {isSaving && <span className="ps-spinner" aria-hidden="true" />}
+                                {isSaving ? 'Saving…' : (editingEntry ? 'Update entry' : 'Submit declaration')}
                             </button>
                         </div>
                     </form>
                 </div>
             ) : (
                 <div className="details-container fade-in" style={{ background: '#fff', padding: '24px', borderRadius: '12px', border: '1px solid var(--border-color)', boxShadow: 'var(--shadow-sm)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px', borderBottom: '1px solid var(--border-color)', paddingBottom: '16px' }}>
-                        <div>
-                            <h3 style={{ margin: 0, color: 'var(--primary-color)', fontSize: '1.25rem', fontWeight: '800' }}>Plant Set Up Details</h3>
-                            <p style={{ margin: '4px 0 0 0', fontSize: '12px', color: 'var(--text-muted)' }}>Complete plant and unit verification details</p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '16px' }}>
+                        <div style={{ minWidth: 0 }}>
+                            <h3 style={{ margin: 0, color: '#1e293b', fontSize: '16px', fontWeight: 600 }}>Plant setup details</h3>
+                            <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#64748b' }}>Plant and unit verification details</p>
                         </div>
-                        <button className="btn-secondary" onClick={() => setView('list')} style={{ padding: '0.5rem 1.5rem', fontWeight: '700' }}>Back to List</button>
+                        <button type="button" className="btn-secondary" onClick={() => setView('list')}>
+                            <ArrowLeft size={16} strokeWidth={1.5} aria-hidden="true" />Back to list
+                        </button>
                     </div>
 
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '24px', marginBottom: '32px', padding: '20px', background: 'var(--accent-bg)', borderRadius: '12px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', marginBottom: '24px', padding: '16px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
                         <div>
-                            <label style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '700' }}>Manufacturer</label>
-                            <div style={{ fontSize: '1rem', fontWeight: '700', color: 'var(--text-main)' }}>{user?.vendorName}</div>
+                            <span style={psLabel}>Manufacturer</span>
+                            <div style={psValue}>{user?.vendorName}</div>
                         </div>
                         <div>
-                            <label style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '700' }}>Total Units</label>
-                            <div style={{ fontSize: '1rem', fontWeight: '700', color: 'var(--text-main)' }}>{selectedEntry?.numberOfUnits} Units</div>
+                            <span style={psLabel}>Total units</span>
+                            <div style={psValue}>{selectedEntry?.numberOfUnits} units</div>
                         </div>
                         <div>
-                            <label style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', marginBottom: '4px', fontWeight: '700' }}>Status</label>
+                            <span style={psLabel}>Status</span>
                             <span className={`badge ${verifiedStatuses.includes(selectedEntry?.status) ? 'badge-verified' : 'badge-pending'}`}>
                                 {selectedEntry?.status}
                             </span>
@@ -581,69 +537,37 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                     </div>
 
                     <div className="unit-details-section">
-                        <h4 style={{ margin: '0 0 16px 0', fontSize: '14px', fontWeight: '800' }}>Unit Details</h4>
+                        <h4 style={{ margin: '0 0 12px 0', fontSize: '14px', fontWeight: 600, color: '#1e293b' }}>Unit details</h4>
                         {selectedEntry?.units?.map((unit, uIdx) => (
                             <div key={uIdx} style={{
-                                marginBottom: '20px',
-                                padding: '20px',
-                                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
-                                borderRadius: '16px',
+                                marginBottom: '12px',
+                                padding: '16px',
+                                background: '#fff',
+                                borderRadius: '10px',
                                 border: '1px solid #e2e8f0',
-                                boxShadow: '0 2px 4px rgba(0,0,0,0.02)',
                                 display: 'flex',
-                                gap: '20px',
+                                gap: '16px',
                                 alignItems: 'center',
                                 flexWrap: 'wrap'
                             }}>
-                                {/* Sleek Icon Badge */}
-                                <div style={{
-                                    background: 'rgba(66, 129, 140, 0.1)',
-                                    color: 'var(--primary-color)',
-                                    width: '48px',
-                                    height: '48px',
-                                    borderRadius: '12px',
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                    flexShrink: 0
-                                }}>
-                                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-                                        <path d="M6 12v5c0 2 2 3 6 3s6-1 6-3v-5" />
-                                    </svg>
-                                </div>
+                                <span style={{ width: 36, height: 36, borderRadius: 8, background: '#f1f5f9', color: '#64748b',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                                    <Factory size={18} strokeWidth={1.5} aria-hidden="true" />
+                                </span>
 
-                                {/* Details Horizontal Grid */}
-                                <div style={{ 
-                                    display: 'grid', 
-                                    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', 
-                                    gap: '24px', 
-                                    flexGrow: 1,
-                                    alignItems: 'center'
-                                }}>
+                                {/* Unit name · lines · address */}
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '16px', flexGrow: 1, alignItems: 'start' }}>
                                     <div>
-                                        <span style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '800', marginBottom: '4px', letterSpacing: '0.05em' }}>Unit Name</span>
-                                        <span style={{ fontSize: '13.5px', fontWeight: '750', color: 'var(--text-main)' }}>{cleanUnitName(unit.unitName)}</span>
+                                        <span style={psLabel}>Unit name</span>
+                                        <span style={psValue}>{cleanUnitName(unit.unitName)}</span>
                                     </div>
                                     <div>
-                                        <span style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '800', marginBottom: '4px', letterSpacing: '0.05em' }}>No. of Lines</span>
-                                        <span style={{ 
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            background: 'rgba(66, 129, 140, 0.08)',
-                                            color: 'var(--primary-color)',
-                                            padding: '4px 12px',
-                                            borderRadius: '8px',
-                                            fontSize: '13px',
-                                            fontWeight: '700',
-                                            border: '1px solid rgba(66, 129, 140, 0.15)'
-                                        }}>
-                                            {unit.numLines} Lines
-                                        </span>
+                                        <span style={psLabel}>No. of lines</span>
+                                        <span style={{ ...psValue, fontVariantNumeric: 'tabular-nums' }}>{unit.numLines} lines</span>
                                     </div>
                                     <div>
-                                        <span style={{ display: 'block', fontSize: '10px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: '800', marginBottom: '4px', letterSpacing: '0.05em' }}>Address of Unit</span>
-                                        <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--text-main)' }}>{unit.address}</span>
+                                        <span style={psLabel}>Address of unit</span>
+                                        <span style={{ ...psValue, fontWeight: 400 }}>{unit.address}</span>
                                     </div>
                                 </div>
                                 
@@ -693,40 +617,38 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                         className={`pv-notification ${notification.type} ${notification.fading ? 'fade-out' : ''}`}
                         style={{
                             pointerEvents: 'auto',
-                            minWidth: '340px',
-                            maxWidth: '450px',
-                            padding: '16px 20px',
-                            borderRadius: '16px',
+                            width: 'min(420px, calc(100vw - 48px))',
+                            padding: '12px 16px',
+                            borderRadius: '12px',
                             background: '#ffffff',
-                            boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.15), 0 10px 10px -5px rgba(0, 0, 0, 0.05)',
+                            border: '1px solid #e2e8f0',
+                            boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)',
                             display: 'flex',
-                            alignItems: 'center',
-                            gap: '16px',
-                            borderLeft: `5px solid ${notification.type === 'success' ? '#21808d' : '#ef4444'}`,
-                            fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+                            alignItems: 'flex-start',
+                            gap: '12px',
                             boxSizing: 'border-box'
                         }}
                     >
-                        <div style={{ fontSize: '24px', flexShrink: 0 }}>
-                            {notification.type === 'success' ? '✅' : '❌'}
-                        </div>
-                        <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '4px' }}>
-                            <span style={{ 
-                                display: 'block', 
-                                fontWeight: '800', 
+                        {notification.type === 'success'
+                            ? <CheckCircle2 size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#16a34a', flexShrink: 0, marginTop: 1 }} />
+                            : <AlertCircle size={18} strokeWidth={1.5} aria-hidden="true" style={{ color: '#dc2626', flexShrink: 0, marginTop: 1 }} />}
+                        <div role="status" style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                            <span style={{
+                                display: 'block',
+                                fontWeight: 600,
                                 fontSize: '14px', 
                                 color: '#1e293b',
                                 lineHeight: '1.2',
                                 margin: 0
                             }}>
-                                {notification.type === 'success' ? 'Success' : 'Attention'}
+                                {notification.type === 'success' ? 'Done' : 'Attention'}
                             </span>
-                            <span style={{ 
-                                display: 'block', 
-                                fontSize: '13px', 
+                            <span style={{
+                                display: 'block',
+                                fontSize: '13px',
                                 color: '#64748b',
                                 lineHeight: '1.4',
-                                fontWeight: '500',
+                                fontWeight: 400,
                                 margin: 0
                             }}>
                                 {notification.message}
@@ -736,8 +658,28 @@ const PlantSetup = ({ entries, setEntries, onRefresh, isLoading }) => {
                 </div>,
                 document.body
             )}
+
+            <ConfirmDialog
+                open={pendingDeleteId !== null}
+                title="Delete this plant setup?"
+                message="The plant setup and its unit details will be removed. This cannot be undone."
+                confirmLabel="Delete setup"
+                tone="danger"
+                onConfirm={confirmDelete}
+                onCancel={() => setPendingDeleteId(null)}
+            />
+            <style>{`
+                .ps-spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+                  animation: ps-spin 700ms linear infinite; }
+                @keyframes ps-spin { to { transform: rotate(360deg); } }
+                @media (prefers-reduced-motion: reduce) { .ps-spinner { animation-duration: 1.5s; } }
+            `}</style>
         </div>
     );
 };
+
+// Detail labels / values: sentence case, quiet labels, one value weight (FRONTEND_DESIGN_RULES §1.3)
+const psLabel = { display: 'block', fontSize: '12px', color: '#64748b', marginBottom: '4px' };
+const psValue = { display: 'block', fontSize: '14px', fontWeight: 600, color: '#1e293b' };
 
 export default PlantSetup;
