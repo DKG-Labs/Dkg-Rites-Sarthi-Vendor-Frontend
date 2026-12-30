@@ -84,11 +84,10 @@
 }
 
 .annexure-page-title {
-  font-size: 32px;
-  font-weight: 900;
+  font-size: 24px;
+  font-weight: 600;
   color: var(--text-main);
   margin: 0;
-  letter-spacing: -0.04em;
 }
 
 /* 3. MODERN INFO BAR */
@@ -100,24 +99,24 @@
 
 .info-card {
   background: #f8fafc;
-  padding: 16px 20px;
-  border-radius: 14px;
-  border: 1px solid #f1f5f9;
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid #eef2f6;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 
 .info-label {
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 12px;
+  font-weight: 400;
   color: var(--text-muted);
-  letter-spacing: 0.1em;
 }
 
 .info-value {
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--text-main);
 }
 
@@ -146,7 +145,7 @@
 }
 
 .modern-annexure-card:hover {
-  transform: translateY(-4px);
+  transform: none;
   box-shadow: var(--shadow-lg);
   border-color: var(--primary);
 }
@@ -688,3 +687,12 @@
 .annexure-content > div {
   max-width: none !important;
 }
+/* Unslop: quiet cards and icons (no lift, no glow), line icon in a soft square (same as the IE app) */
+.annexure-page-header { padding: 24px !important; border-radius: 14px !important; }
+.modern-annexure-card { padding: 20px !important; border-radius: 12px !important; transition: border-color 150ms cubic-bezier(0.2,0,0,1), background-color 150ms cubic-bezier(0.2,0,0,1) !important; }
+.modern-annexure-card:hover { box-shadow: none !important; border-color: #cbd5e1 !important; background: #fcfdfe !important; }
+.modern-annexure-card .icon-circle { width: 36px !important; height: 36px !important; border-radius: 8px !important; background: #f1f5f9 !important; color: #64748b !important; display: inline-flex !important; align-items: center; justify-content: center; font-size: 0 !important; }
+.annexure-card-title { font-size: 14px !important; font-weight: 600 !important; color: #0f172a !important; margin: 12px 0 2px !important; }
+.annexure-card-code { font-size: 13px !important; color: #64748b !important; margin: 0 !important; }
+.btn-view-annexure { border-radius: 8px !important; min-height: 36px; font-weight: 500 !important; }
+@media (prefers-reduced-motion: reduce) { .modern-annexure-card { transition: none !important; } }
