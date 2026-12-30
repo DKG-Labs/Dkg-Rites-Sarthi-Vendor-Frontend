@@ -514,19 +514,19 @@ const AnnexurePage = ({
         {selectedCall && (
           <div className="modern-info-bar">
             <div className="info-card">
-              <span className="info-label">VENDOR NAME</span>
+              <span className="info-label">Vendor name</span>
               <span className="info-value">{selectedCall.vendorName || selectedCall.vendor_name || localStorage.getItem('vendorName') || localStorage.getItem('userName') || 'N/A'}</span>
             </div>
             <div className="info-card">
-              <span className="info-label">CALL NO</span>
+              <span className="info-label">Call no.</span>
               <span className="info-value highlight">{selectedCall.call_no}</span>
             </div>
             <div className="info-card">
-              <span className="info-label">DATE</span>
+              <span className="info-label">Date</span>
               <span className="info-value">
                 {selectedCall.icIssuedDate 
                   ? new Date(selectedCall.icIssuedDate).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' }) 
-                  : '15/04/2026'}
+                  : '—'}
               </span>
             </div>
           </div>
@@ -540,8 +540,10 @@ const AnnexurePage = ({
             className="modern-annexure-card"
             onClick={() => handleSelectAnnexure(annexure)}
           >
-            <div className={`icon-circle ${annexure.category}`}>
-              {annexure.icon}
+            <div className={`icon-circle ${annexure.category}`} aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" /><path d="M14 2v6h6" /><path d="M16 13H8" /><path d="M16 17H8" />
+              </svg>
             </div>
             <div className="card-content">
               <h3 className="annexure-card-title">{annexure.cardTitle}</h3>
