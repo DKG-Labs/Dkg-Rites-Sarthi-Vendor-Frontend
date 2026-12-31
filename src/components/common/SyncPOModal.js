@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { RefreshCw, FileText, Package, FilePen, Hash, Lock, X } from 'lucide-react';
 import { immsService } from '../../services/immsService';
 
 const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, plantId }) => {
@@ -454,7 +455,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'PO DATA' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>📦</span> PO Sync
+                        <Package size={16} strokeWidth={1.5} aria-hidden="true" /> PO sync
                     </button>
                     <button
                         type="button"
@@ -464,7 +465,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'POMA DATA' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>📝</span> MA Sync
+                        <FilePen size={16} strokeWidth={1.5} aria-hidden="true" /> MA sync
                     </button>
                     <button
                         type="button"
@@ -478,7 +479,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             ...(syncType === 'IBS_CASE_NO' ? styles.tabButtonActive : {})
                         }}
                     >
-                        <span style={{ fontSize: '15px' }}>🔢</span> IBS Case No
+                        <Hash size={16} strokeWidth={1.5} aria-hidden="true" /> IBS case no.
                     </button>
                 </div>
 
@@ -635,7 +636,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                                     <span style={{ color: !formData.rly ? '#94a3b8' : '#0f172a', fontWeight: formData.rly ? '600' : '400', fontSize: '13px' }}>
                                         {formData.rly 
                                             ? (railways.find(r => r.rlyCd === formData.rly) ? `${formData.rly} - ${railways.find(r => r.rlyCd === formData.rly).rlyShortName}` : formData.rly)
-                                            : (railwayLoading ? 'Loading Railways...' : '-- Select Railway --')
+                                            : (railwayLoading ? 'Loading Railways...' : 'Select railway')
                                         }
                                     </span>
                                     <span style={{ fontSize: '10px', color: '#64748b', transform: isDropdownOpen ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform 0.2s' }}>▼</span>
@@ -699,7 +700,7 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                             <label style={styles.label}>Vendor Code</label>
                             <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
                                 <input value={formData.vcode} readOnly style={{ ...styles.input, backgroundColor: '#f1f5f9', color: '#475569', fontWeight: '600', paddingLeft: '32px' }} />
-                                <span style={{ position: 'absolute', left: '10px', fontSize: '13px', color: '#94a3b8' }}>🔒</span>
+                                <Lock size={14} strokeWidth={1.5} aria-hidden="true" style={{ position: 'absolute', left: '12px', color: '#94a3b8' }} />
                             </div>
                         </div>
                     </div>
@@ -903,18 +904,18 @@ const SyncPOModal = ({ isOpen, onClose, onSuccess, vendorCode: propVendorCode, p
                 <div style={styles.header}>
                     <div style={styles.headerTitle}>
                         <div style={styles.headerIconBadge}>
-                            {view === 'input' ? '🔄' : '📄'}
+                            {view === 'input' ? <RefreshCw size={18} strokeWidth={1.5} aria-hidden="true" /> : <FileText size={18} strokeWidth={1.5} aria-hidden="true" />}
                         </div>
                         <div>
                             <h3 style={styles.title}>
-                                {view === 'input' ? 'CRIS / IMMS Portal Sync' : `Verify ${syncType === 'POMA DATA' ? 'MA Data' : (syncType === 'IBS_CASE_NO' ? 'IBS Case Data' : 'PO Data')}`}
+                                {view === 'input' ? 'Sync from CRIS / IMMS' : `Check ${syncType === 'POMA DATA' ? 'MA data' : (syncType === 'IBS_CASE_NO' ? 'IBS case data' : 'PO data')}`}
                             </h3>
                             <p style={styles.subtitle}>
-                                {view === 'input' ? 'Fetch & verify Purchase Orders, MAs, and Case Numbers' : 'Validate details before saving to system'}
+                                {view === 'input' ? 'Fetch purchase orders, MAs and case numbers from the portal' : 'Check the details before saving them'}
                             </p>
                         </div>
                     </div>
-                    <button onClick={handleClose} style={styles.closeBtn}>&times;</button>
+                    <button type="button" aria-label="Close" onClick={handleClose} style={styles.closeBtn}><X size={18} strokeWidth={1.5} aria-hidden="true" /></button>
                 </div>
 
                 {view === 'input' ? renderInputView() : renderReviewView()}
@@ -974,23 +975,23 @@ const styles = {
         width: '490px',
         maxWidth: '95vw',
         maxHeight: '90vh',
-        borderRadius: '24px',
-        boxShadow: '0 25px 60px -15px rgba(15, 23, 42, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.2)',
+        borderRadius: '16px',
+        boxShadow: '0 20px 48px rgba(15, 23, 42, 0.18)',
         border: '1px solid #e2e8f0',
-        transition: 'all 0.3s ease',
         display: 'flex',
         flexDirection: 'column',
         position: 'relative'
     },
     header: {
         padding: '20px 24px',
-        backgroundColor: '#f8fafc',
+        backgroundColor: '#ffffff',
         borderBottom: '1px solid #e2e8f0',
         display: 'flex',
         justifyContent: 'space-between',
         alignItems: 'center',
-        borderTopLeftRadius: '24px',
-        borderTopRightRadius: '24px',
+        gap: '12px',
+        borderTopLeftRadius: '16px',
+        borderTopRightRadius: '16px',
         flexShrink: 0
     },
     headerTitle: {
@@ -999,43 +1000,40 @@ const styles = {
         gap: '14px'
     },
     headerIconBadge: {
-        width: '40px',
-        height: '40px',
-        borderRadius: '12px',
-        backgroundColor: '#0284c7',
-        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+        width: '36px',
+        height: '36px',
+        borderRadius: '8px',
+        background: '#eff6ff',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontSize: '22px',
-        boxShadow: '0 6px 16px rgba(2, 132, 199, 0.28)',
-        color: '#ffffff'
+        flexShrink: 0,
+        color: '#2563eb'
     },
     title: {
         margin: 0,
-        fontSize: '17px',
-        fontWeight: '700',
-        color: '#0f172a',
-        letterSpacing: '-0.3px'
+        fontSize: '16px',
+        fontWeight: 600,
+        color: '#0f172a'
     },
     subtitle: {
-        margin: '3px 0 0 0',
-        fontSize: '12px',
+        margin: '2px 0 0 0',
+        fontSize: '13px',
         color: '#64748b'
     },
     closeBtn: {
-        background: '#f1f5f9',
-        border: '1px solid #e2e8f0',
-        width: '34px',
-        height: '34px',
-        borderRadius: '50%',
-        fontSize: '18px',
+        background: 'transparent',
+        border: 'none',
+        width: '36px',
+        height: '36px',
+        borderRadius: '8px',
+        flexShrink: 0,
         color: '#64748b',
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        transition: 'all 0.2s ease'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1)'
     },
     body: {
         padding: '24px',
@@ -1046,37 +1044,36 @@ const styles = {
         display: 'grid',
         gridTemplateColumns: 'repeat(3, 1fr)',
         backgroundColor: '#f1f5f9',
-        borderRadius: '14px',
-        padding: '5px',
-        marginBottom: '22px',
-        gap: '4px',
-        border: '1px solid #e2e8f0'
+        borderRadius: '10px',
+        padding: '4px',
+        marginBottom: '20px',
+        gap: '4px'
     },
     tabButton: {
-        padding: '10px 8px',
-        borderRadius: '10px',
+        minHeight: '36px',
+        padding: '0 8px',
+        borderRadius: '8px',
         border: 'none',
         backgroundColor: 'transparent',
         color: '#64748b',
         fontSize: '13px',
-        fontWeight: '600',
+        fontWeight: 500,
         cursor: 'pointer',
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         gap: '6px',
         whiteSpace: 'nowrap',
-        transition: 'all 0.2s ease'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1), color 150ms cubic-bezier(0.2,0,0,1)'
     },
     tabButtonActive: {
-        backgroundColor: '#0284c7',
-        backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        color: '#ffffff',
-        boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)'
+        backgroundColor: '#ffffff',
+        color: '#0f172a',
+        boxShadow: '0 1px 2px rgba(15, 23, 42, 0.08)'
     },
     formGrid: {
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
         gap: '16px'
     },
     formGroup: {
@@ -1085,20 +1082,18 @@ const styles = {
         gap: '6px'
     },
     label: {
-        fontSize: '11px',
-        fontWeight: '700',
-        color: '#475569',
-        textTransform: 'uppercase',
-        letterSpacing: '0.6px'
+        fontSize: '13px',
+        fontWeight: 500,
+        color: '#334155'
     },
     input: {
-        padding: '10px 14px',
-        borderRadius: '12px',
-        border: '1px solid #cbd5e1',
-        fontSize: '13px',
+        height: '40px',
+        padding: '0 12px',
+        borderRadius: '8px',
+        border: '1px solid #e2e8f0',
+        fontSize: '14px',
         color: '#0f172a',
-        outline: 'none',
-        transition: 'all 0.2s ease',
+        transition: 'border-color 150ms cubic-bezier(0.2,0,0,1), box-shadow 150ms cubic-bezier(0.2,0,0,1)',
         boxSizing: 'border-box',
         width: '100%',
         backgroundColor: '#ffffff'
@@ -1110,16 +1105,18 @@ const styles = {
         right: 0,
         marginTop: '6px',
         backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '14px',
-        maxHeight: '170px',
+        border: '1px solid #e2e8f0',
+        borderRadius: '10px',
+        padding: '4px',
+        maxHeight: '220px',
         overflowY: 'auto',
         zIndex: 50,
-        boxShadow: '0 16px 32px -6px rgba(15, 23, 42, 0.18)'
+        boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)'
     },
     dropdownOption: {
-        padding: '10px 14px',
-        fontSize: '13px',
+        padding: '8px 10px',
+        borderRadius: '6px',
+        fontSize: '14px',
         cursor: 'pointer',
         color: '#1e293b',
         transition: 'background-color 0.15s'
@@ -1131,26 +1128,26 @@ const styles = {
         right: 0,
         marginTop: '6px',
         backgroundColor: '#ffffff',
-        border: '1px solid #cbd5e1',
-        borderRadius: '16px',
-        maxHeight: '170px',
+        border: '1px solid #e2e8f0',
+        borderRadius: '10px',
+        maxHeight: '240px',
         overflowY: 'auto',
         zIndex: 50,
-        boxShadow: '0 20px 40px -8px rgba(15, 23, 42, 0.22)',
-        padding: '6px'
+        boxShadow: '0 10px 30px rgba(15, 23, 42, 0.10)',
+        padding: '4px'
     },
     poDropdownOption: {
-        padding: '10px 14px',
-        borderRadius: '10px',
+        padding: '8px 10px',
+        borderRadius: '6px',
         cursor: 'pointer',
-        transition: 'all 0.15s ease',
-        marginBottom: '4px'
+        transition: 'background-color 150ms cubic-bezier(0.2,0,0,1)',
+        marginBottom: '2px'
     },
     poSummaryCard: {
         backgroundColor: '#f8fafc',
         border: '1px solid #e2e8f0',
-        borderRadius: '14px',
-        padding: '14px 16px'
+        borderRadius: '8px',
+        padding: '12px 16px'
     },
     poSummaryGrid: {
         display: 'grid',
@@ -1163,22 +1160,20 @@ const styles = {
         gap: '2px'
     },
     poSummaryLabel: {
-        fontSize: '10px',
-        fontWeight: '700',
-        color: '#64748b',
-        textTransform: 'uppercase'
+        fontSize: '12px',
+        color: '#64748b'
     },
     poSummaryValue: {
-        fontSize: '13px',
-        fontWeight: '600',
+        fontSize: '14px',
+        fontWeight: 500,
         color: '#0f172a'
     },
     heroCaseCard: {
-        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
-        borderRadius: '16px',
-        padding: '18px 20px',
-        color: '#ffffff',
-        boxShadow: '0 8px 20px rgba(2, 132, 199, 0.25)',
+        background: '#f8fafc',
+        border: '1px solid #e2e8f0',
+        borderRadius: '12px',
+        padding: '16px 20px',
+        color: '#0f172a',
         marginBottom: '16px'
     },
     heroCaseHeader: {
@@ -1188,34 +1183,29 @@ const styles = {
         marginBottom: '6px'
     },
     heroCaseLabel: {
-        fontSize: '11px',
-        fontWeight: '700',
-        letterSpacing: '1px',
-        color: '#bae6fd',
-        textTransform: 'uppercase'
+        fontSize: '13px',
+        color: '#64748b'
     },
     statusBadge: {
-        backgroundColor: '#10b981',
-        color: '#ffffff',
-        fontSize: '11px',
-        fontWeight: '700',
-        padding: '3px 10px',
-        borderRadius: '20px',
-        letterSpacing: '0.5px'
+        backgroundColor: '#dcfce7',
+        color: '#15803d',
+        fontSize: '12px',
+        fontWeight: 500,
+        padding: '2px 10px',
+        borderRadius: '999px'
     },
     heroCaseNumber: {
-        fontSize: '26px',
-        fontWeight: '800',
-        letterSpacing: '1px',
-        fontFamily: 'monospace'
+        fontSize: '24px',
+        fontWeight: 600,
+        fontVariantNumeric: 'tabular-nums'
     },
     reviewGridCard: {
         backgroundColor: '#f8fafc',
         border: '1px solid #e2e8f0',
-        borderRadius: '16px',
+        borderRadius: '8px',
         padding: '16px',
         display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
         gap: '12px',
         marginBottom: '16px'
     },
@@ -1225,11 +1215,8 @@ const styles = {
         gap: '3px'
     },
     reviewGridLabel: {
-        fontSize: '11px',
-        fontWeight: '700',
-        color: '#64748b',
-        textTransform: 'uppercase',
-        letterSpacing: '0.5px'
+        fontSize: '12px',
+        color: '#64748b'
     },
     reviewGridValue: {
         fontSize: '14px',
@@ -1241,7 +1228,10 @@ const styles = {
         border: '1px solid #fecaca',
         color: '#991b1b',
         padding: '12px 16px',
-        borderRadius: '12px',
+        borderRadius: '8px',
+        display: 'flex',
+        gap: '8px',
+        alignItems: 'flex-start',
         fontSize: '13px',
         lineHeight: '1.4',
         marginBottom: '16px'
@@ -1258,7 +1248,7 @@ const styles = {
         border: '1px solid #bbf7d0',
         color: '#166534',
         padding: '12px 16px',
-        borderRadius: '12px',
+        borderRadius: '8px',
         fontSize: '13px',
         lineHeight: '1.4',
         marginBottom: '16px'
@@ -1267,43 +1257,51 @@ const styles = {
         display: 'flex',
         justifyContent: 'flex-end',
         gap: '12px',
+        flexWrap: 'wrap',
         marginTop: '20px'
     },
     cancelBtn: {
-        padding: '11px 20px',
-        borderRadius: '12px',
-        border: '1px solid #cbd5e1',
+        minHeight: '40px',
+        padding: '0 16px',
+        borderRadius: '8px',
+        border: '1px solid #e2e8f0',
         backgroundColor: '#ffffff',
-        color: '#475569',
-        fontWeight: '600',
-        fontSize: '13px',
-        cursor: 'pointer',
-        transition: 'all 0.2s ease'
+        color: '#0f172a',
+        fontWeight: 500,
+        fontSize: '14px',
+        cursor: 'pointer'
     },
     syncBtn: {
-        padding: '11px 24px',
-        borderRadius: '12px',
+        minHeight: '40px',
+        padding: '0 20px',
+        borderRadius: '8px',
         border: 'none',
-        backgroundColor: '#0284c7',
-        backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+        backgroundColor: '#2563eb',
         color: '#ffffff',
-        fontWeight: '600',
-        fontSize: '13px',
-        cursor: 'pointer',
-        boxShadow: '0 4px 14px rgba(2, 132, 199, 0.35)',
-        transition: 'all 0.2s ease'
+        fontWeight: 500,
+        fontSize: '14px',
+        cursor: 'pointer'
     },
     successModalCard: {
         backgroundColor: '#ffffff',
-        padding: '32px 28px',
-        borderRadius: '20px',
+        padding: '28px 24px',
+        borderRadius: '16px',
         textAlign: 'center',
         width: '360px',
-        boxShadow: '0 20px 40px rgba(0, 0, 0, 0.2)'
+        maxWidth: 'calc(100vw - 32px)',
+        boxSizing: 'border-box',
+        boxShadow: '0 20px 48px rgba(15, 23, 42, 0.18)'
     },
     successIconBadge: {
-        fontSize: '48px',
-        marginBottom: '12px'
+        width: '48px',
+        height: '48px',
+        margin: '0 auto 12px',
+        borderRadius: '50%',
+        background: '#dcfce7',
+        color: '#16a34a',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center'
     }
 };
 

@@ -1,6 +1,7 @@
 // src/pages/VendorDashboardPage.js
 import React, { useMemo, useState, useEffect, useCallback, useRef } from 'react';
-import Tabs from '../components/Tabs';
+import { FileText, ClipboardList, ClipboardCheck, Boxes, Gauge, CreditCard, Building2, ArrowLeftRight, MessageSquare, RefreshCw, ChevronRight, Eye, Search } from 'lucide-react';
+import '../styles/ercVendorModules.css';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../components/StatusBadge';
 import { InstrumentForm } from '../components/CalibrationForms';
@@ -56,6 +57,13 @@ import AnnexureLoader from '../components/annexures/AnnexureLoader';
 import PaymentDetailsDashboard from './PaymentDetails/PaymentDetailsDashboard';
 import MaterialDiversionPage from './MaterialDiversionPage';
 import diversionService from '../services/diversionService';
+
+// Icons for the module tiles that show no count
+const ERC_MODULE_ICONS = {
+  'po-assigned': FileText, 'requested-calls': ClipboardList, 'completed-calls': ClipboardCheck,
+  'inventory-entry': Boxes, 'calibration-approval': Gauge, 'payment-module': CreditCard,
+  'master-updating': Building2, 'material-diversion': ArrowLeftRight, 'feedback-system': MessageSquare,
+};
 
 // Set worker source for pdfjs-dist locally
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
@@ -3771,67 +3779,93 @@ const VendorDashboardPage = ({ onBack }) => {
       label: 'PO Quantity',
       width: '100px',
       render: (value, po) => (
-        <div style={{ textAlign: 'center' }}>
-          <div style={{ fontWeight: '700' }}>{Number(value || 0).toLocaleString()}</div>
-          <div style={{ fontSize: '11px', color: '#64748b' }}>{po.unit || 'Nos.'}</div>
+        <div className="erc-po-fig">
+          <div className="erc-po-fig-num">{Number(value || 0).toLocaleString()}</div>
+          <div className="erc-po-fig-unit">{po.unit || 'Nos.'}</div>
         </div>
       )
     },
     {
       key: 'accepted_quantity',
-      label: 'Final Quantity Accepted Till Now',
+      label: 'Accepted till now',
       width: '150px',
-      render: (value, po) => <span style={{ fontWeight: '600', color: '#166534' }}>{Number(value || 0).toLocaleString()} {po.unit || ''}</span>
+      render: (value, po) => (
+        <div className="erc-po-fig">
+          <div className="erc-po-fig-num is-accepted">{Number(value || 0).toLocaleString()}</div>
+          <div className="erc-po-fig-unit">{po.unit || 'Nos.'}</div>
+        </div>
+      )
     },
     {
       key: 'remaining_quantity',
-      label: 'Quantity Remaining',
+      label: 'Remaining',
       width: '130px',
-      render: (value, po) => <span style={{ fontWeight: '600', color: '#c2410c' }}>{Number(value || 0).toLocaleString()} {po.unit || ''}</span>
+      render: (value, po) => (
+        <div className="erc-po-fig">
+          <div className="erc-po-fig-num">{Number(value || 0).toLocaleString()}</div>
+          <div className="erc-po-fig-unit">{po.unit || 'Nos.'}</div>
+        </div>
+      )
     },
     {
       key: 'total_value',
       label: 'Total PO Value',
       width: '130px',
-      render: (value) => `₹${Number(value || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`
+      render: (value, po) => {
+        const v = Number(value || 0);
+        const full = `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+        const n = Array.isArray(po?.items) ? po.items.length : 0;
+        return (
+          <div className="erc-po-val" title={full}>
+            <div className="erc-po-val-amt">{v >= 100000 ? `₹${(v / 100000).toFixed(2)}L` : full}</div>
+            {n > 0 && <div className="erc-po-fig-unit">{n} SR {n === 1 ? 'Item' : 'Items'}</div>}
+          </div>
+        );
+      }
     }
   ];
 
   const requestedColumns = [
     {
       key: 'call_no',
-      label: 'Call Details',
-      width: '140px',
+      label: 'Call',
+      width: '170px',
       render: (val, row) => (
-        <div>
-          <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '13.5px' }}>{val || row.call_no || row.callNo || '-'}</div>
-          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-            {formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}
+        <div className="erc-rc-call">
+          <span className="erc-rc-call-ico"><FileText size={15} /></span>
+          <div>
+            <div className="erc-rc-main">{val || row.call_no || row.callNo || '-'}</div>
+            <div className="erc-rc-sub">{formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}</div>
           </div>
         </div>
       )
     },
     {
       key: 'poCombined',
-      label: 'PO Refrence',
+      label: 'PO reference',
       width: '190px',
       render: (_, row) => `${row.rlyShortName || ''} / ${row.po_no || ''} / ${cleanSerialNo(row.poSerialNo)}`
     },
     {
       key: 'inspectionDetail',
-      label: 'Detail of Inspection Call',
+      label: 'Item',
       width: '210px',
       render: (_, row) => {
-        let details = `${row.ercType || ''} (${row.stage})`;
-        if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
-        if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
-        if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
-        return details;
+        let sub = row.stage || '';
+        if (row.stage === 'Raw Material' && row.noOfHeatsRM) sub += ` · ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
+        if (row.stage === 'Process' && row.lotNoProcess) sub += ` · Lot: ${row.lotNoProcess}`;
+        if (row.stage === 'Final' && row.lotNoFinal) sub += ` · Lot: ${row.lotNoFinal}`;
+        return (
+          <div>
+            <div className="erc-rc-main">{row.ercType || '-'}</div>
+            {sub && <div className="erc-rc-sub">{sub}</div>}
+          </div>
+        );
       }
     },
     {
       key: 'quantity_offered',
-      label: 'Offered Qunatity',
+      label: 'Offered qty',
       width: '120px',
       render: (val, row) => {
         const uom = (!row.uom || row.uom === 'N/A') ? 'Nos.' : row.uom;
@@ -3840,7 +3874,7 @@ const VendorDashboardPage = ({ onBack }) => {
     },
     {
       key: 'ieAssigned',
-      label: 'IE Assigned & mobile Number',
+      label: 'IE and mobile',
       width: '190px',
       render: (_, row) => {
         const ieName = row.ieName || row.assignedIe || row.inspector_name;
@@ -3848,10 +3882,8 @@ const VendorDashboardPage = ({ onBack }) => {
         const iePhone = getIeContact(ieName || row.assigned_to_user || row.process_ie_user_id, row.ieContactNo || row.ieMobile || row.iePhone);
         return hasIe ? (
           <div>
-            <div style={{ fontWeight: 700, color: '#15803d', fontSize: '13px' }}>{ieName}</div>
-            {iePhone ? (
-              <div style={{ fontSize: '12px', color: '#475569', marginTop: '2px', fontWeight: 600 }}>{iePhone}</div>
-            ) : null}
+            <div className="erc-rc-main">{ieName}</div>
+            {iePhone ? <div className="erc-rc-sub">{iePhone}</div> : null}
           </div>
         ) : (
           <span style={{ fontSize: '12px', color: '#94a3b8' }}>Not Assigned</span>
@@ -3869,9 +3901,7 @@ const VendorDashboardPage = ({ onBack }) => {
           <div>
             <StatusBadge status={mainStatus} text={combinedText} />
             {isScheduled && row?.scheduledDate && (
-              <div style={{ fontSize: '11px', marginTop: '4px', color: '#666' }}>
-                Scheduled: {formatDate(row.scheduledDate)}
-              </div>
+              <div className="erc-rc-sub">For {formatDate(row.scheduledDate)}</div>
             )}
           </div>
         );
@@ -3883,28 +3913,15 @@ const VendorDashboardPage = ({ onBack }) => {
       width: '130px',
       render: (_, row) => (
         <button
-          className="master-action-btn master-action-view"
+          className="master-action-btn master-action-view erc-rc-view"
           onClick={(e) => {
             e.stopPropagation();
             setSelectedCallForActions(row);
             setIsActionsModalOpen(true);
           }}
           title="View Actions"
-          style={{
-            width: 'auto',
-            minWidth: '105px',
-            padding: '6px 12px',
-            fontSize: '13px',
-            whiteSpace: 'nowrap',
-            backgroundColor: '#3b82f6',
-            borderColor: '#2563eb',
-            color: '#ffffff',
-            cursor: 'pointer',
-            fontWeight: '500',
-            borderRadius: '6px'
-          }}
         >
-          View Actions
+          <Eye size={15} /> View
         </button>
       )
     }
@@ -3913,13 +3930,14 @@ const VendorDashboardPage = ({ onBack }) => {
   const completedColumns = [
     {
       key: 'call_no',
-      label: 'Call Details',
-      width: '160px',
+      label: 'Call',
+      width: '170px',
       render: (val, row) => (
-        <div>
-          <div style={{ fontWeight: 800, color: '#1e293b', fontSize: '13.5px' }}>{val || row.call_no || row.callNo || '-'}</div>
-          <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
-            {formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}
+        <div className="erc-rc-call">
+          <span className="erc-rc-call-ico"><FileText size={15} /></span>
+          <div>
+            <div className="erc-rc-main">{val || row.call_no || row.callNo || '-'}</div>
+            <div className="erc-rc-sub">{formatDate(row.call_date || row.desiredInspectionDate || row.createdAt)}</div>
           </div>
         </div>
       )
@@ -3929,44 +3947,41 @@ const VendorDashboardPage = ({ onBack }) => {
       label: 'PO Reference',
       width: '190px',
       render: (_, row) => (
-        <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>
-          {`${row.rlyShortName || ''} / ${row.po_no || ''} / ${cleanSerialNo(row.poSerialNo)}`}
-        </div>
+        <span>{`${row.rlyShortName || ''} / ${row.po_no || ''} / ${cleanSerialNo(row.poSerialNo)}`}</span>
       )
     },
     {
       key: 'item_name',
-      label: 'Item Details',
+      label: 'Item',
       width: '190px',
       render: (val, row) => {
-        let details = `${row.ercType || ''} (${row.stage || ''})`.trim();
-        if (row.stage === 'Raw Material' && row.noOfHeatsRM) details += ` - ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
-        if (row.stage === 'Process' && row.lotNoProcess) details += ` - Lot: ${row.lotNoProcess}`;
-        if (row.stage === 'Final' && row.lotNoFinal) details += ` - Lot: ${row.lotNoFinal}`;
+        let sub = row.stage || '';
+        if (row.stage === 'Raw Material' && row.noOfHeatsRM) sub += ` · ${row.noOfHeatsRM} ${row.noOfHeatsRM === 1 ? 'Heat' : 'Heats'}`;
+        if (row.stage === 'Process' && row.lotNoProcess) sub += ` · Lot: ${row.lotNoProcess}`;
+        if (row.stage === 'Final' && row.lotNoFinal) sub += ` · Lot: ${row.lotNoFinal}`;
         return (
-          <div style={{ fontWeight: 700, color: '#334155', fontSize: '13px' }}>
-            {details && details !== '()' ? details : (row.item_name || row.itemName || row.ercType || 'N/A')}
+          <div>
+            <div className="erc-rc-main">{row.ercType || row.item_name || row.itemName || 'N/A'}</div>
+            {sub && <div className="erc-rc-sub">{sub}</div>}
           </div>
         );
       }
     },
     {
       key: 'quantity_accepted',
-      label: 'Quantity Accepted',
+      label: 'Accepted qty',
       width: '140px',
       render: (val, row) => {
         const uom = (!row.uom || row.uom === 'N/A') ? 'Nos.' : row.uom;
         const acceptedVal = row.status?.toUpperCase()?.includes('WITHDRAW') ? 0 : (val != null ? val : (row.acceptedQty != null ? row.acceptedQty : 0));
         return (
-          <div style={{ fontWeight: 800, color: '#15803d', fontSize: '13px' }}>
-            {Number(acceptedVal).toLocaleString()} {uom}
-          </div>
+          <span className="erc-rc-main">{Number(acceptedVal).toLocaleString()} <span style={{ color: '#64748b' }}>{uom}</span></span>
         );
       }
     },
     {
       key: 'ic_details',
-      label: 'IC Number & IC Date',
+      label: 'IC no. and date',
       width: '180px',
       render: (_, row) => {
         const isWithdrawnOrRejected = (row.workflowStatus || row.status || '').toUpperCase().includes('WITHDRAW') || (row.workflowStatus || row.status || '').toUpperCase().includes('REJECT') || (row.workflowStatus || row.status || '').toUpperCase().includes('CANCEL');
@@ -3980,12 +3995,8 @@ const VendorDashboardPage = ({ onBack }) => {
         const icDt = row.certificateDate || row.certificate_date || row.icDate || (icNum ? (row.completion_date || row.desiredInspectionDate || row.createdAt) : null);
         return icNum ? (
           <div>
-            <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '12.5px' }}>{icNum}</div>
-            {icDt && (
-              <div style={{ fontSize: '11px', color: '#64748b', marginTop: '2px' }}>
-                {formatDate(icDt)}
-              </div>
-            )}
+            <div className="erc-rc-main">{icNum}</div>
+            {icDt && <div className="erc-rc-sub">{formatDate(icDt)}</div>}
           </div>
         ) : (
           <span style={{ color: '#94a3b8', fontSize: '13px', fontWeight: 600 }}>-</span>
@@ -4007,28 +4018,15 @@ const VendorDashboardPage = ({ onBack }) => {
       width: '130px',
       render: (_, row) => (
         <button
-          className="master-action-btn master-action-view"
+          className="master-action-btn master-action-view erc-rc-view"
           onClick={(e) => {
             e.stopPropagation();
             setSelectedCompletedCallForActions(row);
             setIsCompletedActionsModalOpen(true);
           }}
           title="View Actions"
-          style={{
-            width: 'auto',
-            minWidth: '105px',
-            padding: '6px 12px',
-            fontSize: '13px',
-            whiteSpace: 'nowrap',
-            backgroundColor: '#3b82f6',
-            borderColor: '#2563eb',
-            color: '#ffffff',
-            cursor: 'pointer',
-            fontWeight: '500',
-            borderRadius: '6px'
-          }}
         >
-          View Actions
+          <Eye size={15} /> View
         </button>
       )
     }
@@ -4584,19 +4582,27 @@ const VendorDashboardPage = ({ onBack }) => {
         </div>
       </div> */}
 
-      {/* Primary Tabs - Overview Stats in a Box */}
-      <div className="primary-tabs-wrapper">
-        {/* <div className="primary-tabs-header">
-          <h3 className="primary-tabs-title">Quick Overview</h3>
-          <span className="primary-tabs-subtitle">Monitor your POs and inspection calls at a glance</span>
-        </div> */}
-        <Tabs tabs={primaryTabs} activeTab={activeTab} onChange={setActiveTab} />
-      </div>
-
-      {/* Secondary Tabs - Other Modules */}
-      <div className="secondary-tabs-wrapper">
-        <Tabs tabs={secondaryTabs} activeTab={activeTab} onChange={setActiveTab} />
-      </div>
+      {/* Module tiles (same look as the Rail Pad vendor dashboard): counts on the three call/PO tiles, icons on the rest */}
+      <nav className="evm-panel" aria-label="Vendor modules">
+        <div className="evm-grid">
+          {[...primaryTabs, ...secondaryTabs].map(({ id, label, description, count }) => {
+            const active = activeTab === id;
+            const Icon = ERC_MODULE_ICONS[id];
+            return (
+              <button key={id} type="button" className={`evm-tile${active ? ' is-active' : ''}`}
+                aria-current={active ? 'page' : undefined} onClick={() => setActiveTab(id)}>
+                <span className="evm-text">
+                  <span className="evm-title" title={label}>{label}</span>
+                  <span className="evm-sub" title={description}>{description}</span>
+                </span>
+                {count !== undefined
+                  ? <span className="evm-count">{count}</span>
+                  : Icon && <Icon className="evm-icon" size={18} strokeWidth={1.5} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Tab content */}
       <div className="card vendor-tab-card">
@@ -4747,13 +4753,13 @@ const VendorDashboardPage = ({ onBack }) => {
                 )}
               </div>
             ) : (
-              <>
+              <div className="erc-po-rp">
                 <div className="vendor-section-header">
                   <div>
                     <h3 className="vendor-section-header-title">PO Assigned to Vendor</h3>
                     <p className="vendor-section-header-desc">
                       List of all POs assigned along with status (Fresh PO, Inspection under Process,
-                      Partially Supplied, Order Executed). Click + to expand PO and view items.
+                      Partially Supplied, Order Executed). Expand a PO to see its items and raise inspection calls.
                     </p>
                   </div>
                   <div className="section-header-actions">
@@ -4764,12 +4770,13 @@ const VendorDashboardPage = ({ onBack }) => {
                         display: 'flex',
                         alignItems: 'center',
                         gap: '8px',
-                        backgroundImage: 'linear-gradient(135deg, #6366f1, #4f46e5)',
+                        background: '#2563eb',
                         border: 'none',
+                        borderRadius: '8px',
                         whiteSpace: 'nowrap'
                       }}
                     >
-                      <span style={{ fontSize: '18px' }}>🔄</span>
+                      <RefreshCw size={16} strokeWidth={2} aria-hidden="true" />
                       PO / MA sync
                     </button>
                   </div>
@@ -4801,7 +4808,7 @@ const VendorDashboardPage = ({ onBack }) => {
                         <input
                           type="text"
                           className="form-control search-box"
-                          placeholder="Search..."
+                          placeholder="Search PO no., case no. or zone"
                           value={poAssignedSearchTerm}
                           onChange={(e) => {
                             setPoAssignedSearchTerm(e.target.value);
@@ -4859,7 +4866,7 @@ const VendorDashboardPage = ({ onBack }) => {
                                         onClick={() => togglePORow(po.id)}
                                         aria-label={expandedPORows[po.id] ? 'Collapse' : 'Expand'}
                                       >
-                                        {expandedPORows[po.id] ? '−' : '+'}
+                                        <ChevronRight size={16} strokeWidth={2} className={`erc-po-chev${expandedPORows[po.id] ? ' is-open' : ''}`} aria-hidden="true" />
                                       </button>
                                     </td>
                                     {poColumns.map(col => (
@@ -4948,17 +4955,17 @@ const VendorDashboardPage = ({ onBack }) => {
                                             <thead>
                                               <tr>
                                                 <th
+                                                  onClick={() => handlePOItemsSort(po.id, 'po_serial_no')}
+                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
+                                                >
+                                                  Sr. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                </th>
+                                                <th
                                                   onClick={() => handlePOItemsSort(po.id, 'item_name')}
                                                   style={{ cursor: 'pointer', userSelect: 'none', minWidth: '260px' }}
                                                   className="po-item-desc-cell"
                                                 >
-                                                  Item Description {poItemsSortColumn[po.id] === 'item_name' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
-                                                </th>
-                                                <th
-                                                  onClick={() => handlePOItemsSort(po.id, 'po_serial_no')}
-                                                  style={{ cursor: 'pointer', userSelect: 'none' }}
-                                                >
-                                                  SR. No. {poItemsSortColumn[po.id] === 'po_serial_no' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  Description of stores {poItemsSortColumn[po.id] === 'item_name' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
                                                 <th
                                                   onClick={() => handlePOItemsSort(po.id, 'consignee')}
@@ -4970,16 +4977,16 @@ const VendorDashboardPage = ({ onBack }) => {
                                                   onClick={() => handlePOItemsSort(po.id, 'item_qty')}
                                                   style={{ cursor: 'pointer', userSelect: 'none' }}
                                                 >
-                                                  Quantity on Order {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  Qty on order {poItemsSortColumn[po.id] === 'item_qty' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
-                                                <th>Offered Till Now</th>
-                                                <th>Final Quantity Accepted Till Now</th>
-                                                <th>Quantity Remaining</th>
+                                                <th>Offered till now</th>
+                                                <th>Accepted till now</th>
+                                                <th>Remaining</th>
                                                 <th
                                                   onClick={() => handlePOItemsSort(po.id, 'delivery_period')}
                                                   style={{ cursor: 'pointer', userSelect: 'none' }}
                                                 >
-                                                  DP Date / Ext DP Date {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
+                                                  DP / ext. DP date {poItemsSortColumn[po.id] === 'delivery_period' && (poItemsSortDirection[po.id] === 'asc' ? '↑' : '↓')}
                                                 </th>
                                                 <th>Action</th>
                                               </tr>
@@ -5074,23 +5081,26 @@ const VendorDashboardPage = ({ onBack }) => {
 
                                                     return (
                                                       <tr key={item.id}>
+                                                        <td title={item.po_serial_no}>
+                                                          <span className="erc-po-sr">{String(item.po_serial_no || '-').split('/').pop()}</span>
+                                                        </td>
                                                         <td className="po-item-desc-cell">{item.item_name}</td>
-                                                        <td>{item.po_serial_no}</td>
                                                         <td>{item.consignee}</td>
-                                                        <td>{item.item_qty} {item.item_unit}</td>
-                                                        <td style={{ textAlign: 'center', color: '#7c3aed', fontWeight: '600' }}>
+                                                        <td style={{ textAlign: 'center', fontWeight: '600', color: '#0f172a' }}>
+                                                          {Number(item.item_qty || 0).toLocaleString()}
+                                                        </td>
+                                                        <td style={{ textAlign: 'center', color: '#334155' }}>
                                                           {Number(item.offered_quantity || 0).toLocaleString()}
                                                         </td>
                                                         <td style={{ textAlign: 'center', color: '#16a34a', fontWeight: '600' }}>
                                                           {Number(item.accepted_quantity || 0).toLocaleString()}
                                                         </td>
-                                                        <td style={{ textAlign: 'center', color: '#c2410c', fontWeight: '700' }}>
+                                                        <td style={{ textAlign: 'center', color: '#0f172a', fontWeight: '600' }}>
                                                           {Number(item.remaining_quantity || 0).toLocaleString()}
                                                         </td>
-                                                        <td>
-                                                          {item.extended_delivery_period
-                                                            ? `ODP: ${formatDate(item.delivery_period).replace(/-/g, '.')} / EDP: ${formatDate(item.extended_delivery_period).replace(/-/g, '.')}`
-                                                            : formatDate(item.delivery_period).replace(/-/g, '.')}
+                                                        <td className="erc-po-dp">
+                                                          <div>DP: {formatDate(item.delivery_period)}</div>
+                                                          {item.extended_delivery_period && <div>Ext: {formatDate(item.extended_delivery_period)}</div>}
                                                         </td>
                                                         <td>
                                                           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -5127,7 +5137,7 @@ const VendorDashboardPage = ({ onBack }) => {
                                                                   pointerEvents: 'auto'
                                                                 }}
                                                               >
-                                                                {isPaymentBlockedForVendor ? 'Raise Call (Blocked)' : (isOdpExpired ? 'Cutoff Expired' : 'Raise Inspection Request')}
+                                                                {isPaymentBlockedForVendor ? 'Raise Call (Blocked)' : (isOdpExpired ? 'Cutoff Expired' : 'Raise call')}
                                                               </button>
 
                                                               {shouldDisableRaiseCall && hoveredDisabledPoItemId === item.id && (
@@ -5153,9 +5163,9 @@ const VendorDashboardPage = ({ onBack }) => {
                                                               )}
                                                             </div>
                                                             <button
-                                                              className="btn btn-sm btn-secondary"
+                                                              className="btn btn-sm btn-secondary erc-po-heat-btn"
                                                               onClick={() => handleOpenPoItemHeatDetails(item.po_serial_no)}
-                                                              style={{ whiteSpace: 'nowrap', backgroundColor: '#f59e0b', color: 'white', border: 'none' }}
+                                                              style={{ whiteSpace: 'nowrap' }}
                                                             >
                                                               Heat Details
                                                             </button>
@@ -5276,19 +5286,28 @@ const VendorDashboardPage = ({ onBack }) => {
                     )}
                   </>
                 )}
-              </>
+              </div>
             ))}
 
           {/* 2. Requested Inspection Call Status */}
           {activeTab === 'requested-calls' && (
-            <>
+            <div className="erc-po-rp erc-rc-rp">
               <div className="vendor-section-header">
                 <div>
-                  <h3 className="vendor-section-header-title">Requested Inspection Call Status</h3>
-                  <p className="vendor-section-header-desc">
-                    List of inspection calls requested by vendor with their status (Pending, Scheduled,
-                    Under Inspection, Rectification Requested, IC Pending). Click on a row to view actions.
-                  </p>
+                  <h3 className="vendor-section-header-title">Requested Calls</h3>
+                  <p className="vendor-section-header-desc">Inspection calls you have raised and where each one stands</p>
+                </div>
+                <div className="erc-rc-search">
+                  <Search size={16} />
+                  <input
+                    type="text"
+                    placeholder="Call no., PO no., lot or IE"
+                    value={requestedCallsSearchTerm}
+                    onChange={(e) => {
+                      setRequestedCallsSearchTerm(e.target.value);
+                      setRequestedCallsCurrentPage(1);
+                    }}
+                  />
                 </div>
               </div>
 
@@ -5303,18 +5322,8 @@ const VendorDashboardPage = ({ onBack }) => {
               )}
 
               {/* Search Bar and Pagination Controls */}
-              <div className="table-controls" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  className="form-control search-box"
-                  placeholder="Search..."
-                  value={requestedCallsSearchTerm}
-                  onChange={(e) => {
-                    setRequestedCallsSearchTerm(e.target.value);
-                    setRequestedCallsCurrentPage(1); // Reset to first page on search
-                  }}
-                  style={{ maxWidth: '400px' }}
-                />
+              <div className="table-controls erc-rc-controls">
+                <span className="erc-rc-count">{filteredAndSortedRequestedCalls.length} calls</span>
                 <select
                   className="form-control"
                   style={{ width: '120px' }}
@@ -5414,21 +5423,28 @@ const VendorDashboardPage = ({ onBack }) => {
                   </div>
                 </div>
               )}
-            </>
+            </div>
           )}
 
           {/* 3. Completed Inspection Calls & IC Download */}
           {activeTab === 'completed-calls' && (
-            <>
+            <div className="erc-po-rp erc-rc-rp">
               <div className="vendor-section-header">
                 <div>
-                  <h3 className="vendor-section-header-title">
-                    Completed Inspection Calls &amp; IC Download
-                  </h3>
-                  <p className="vendor-section-header-desc">
-                    List of all inspection calls completed (Accepted, Partially Accepted,
-                    Rejected or Cancelled) for Vendor. Click on a row to view actions.
-                  </p>
+                  <h3 className="vendor-section-header-title">Completed Calls</h3>
+                  <p className="vendor-section-header-desc">Finished inspections, with their certificates and documents to download</p>
+                </div>
+                <div className="erc-rc-search">
+                  <Search size={16} />
+                  <input
+                    type="text"
+                    placeholder="Call no., PO no., IC or lot"
+                    value={completedCallsSearchTerm}
+                    onChange={(e) => {
+                      setCompletedCallsSearchTerm(e.target.value);
+                      setCompletedCallsCurrentPage(1);
+                    }}
+                  />
                 </div>
               </div>
 
@@ -5443,18 +5459,8 @@ const VendorDashboardPage = ({ onBack }) => {
               )}
 
               {/* Search Bar and Pagination Controls */}
-              <div className="table-controls" style={{ marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <input
-                  type="text"
-                  className="form-control search-box"
-                  placeholder="Search completed calls..."
-                  value={completedCallsSearchTerm}
-                  onChange={(e) => {
-                    setCompletedCallsSearchTerm(e.target.value);
-                    setCompletedCallsCurrentPage(1); // Reset to first page on search
-                  }}
-                  style={{ maxWidth: '400px' }}
-                />
+              <div className="table-controls erc-rc-controls">
+                <span className="erc-rc-count">{filteredAndSortedCompletedCalls.length} calls</span>
                 <select
                   className="form-control"
                   style={{ width: '120px' }}
@@ -5555,9 +5561,10 @@ const VendorDashboardPage = ({ onBack }) => {
                   </div>
                 </div>
               )}
-            </>
+            </div>
           )}
 
+          <div className="erc-gen-rp">
           {/* 4. Calibration & Approval (Combined) */}
           {activeTab === 'calibration-approval' && (
             isCalibrationLoading ? (
@@ -5896,6 +5903,7 @@ const VendorDashboardPage = ({ onBack }) => {
               <VendorFeedbackModule />
             </div>
           )}
+          </div>
         </div>
       </div>
 
@@ -6908,7 +6916,7 @@ const VendorDashboardPage = ({ onBack }) => {
             setIsActionsModalOpen(false);
             setSelectedCallForActions(null);
           }}>
-            <div className="modal actions-popup-modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '650px', borderRadius: '20px', border: '1px solid rgba(226, 232, 240, 0.8)', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)' }}>
+            <div className="modal actions-popup-modal erc-rcm" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '650px', borderRadius: '20px', border: '1px solid rgba(226, 232, 240, 0.8)', boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.15)' }}>
               <div className="modal-header" style={{ padding: '20px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #f1f5f9', borderLeft: '4px solid #3b82f6' }}>
                 <div>
                   <h3 className="modal-title" style={{ fontSize: '18px', fontWeight: '700', color: '#1e3a5f', margin: 0 }}>
@@ -7332,30 +7340,28 @@ const VendorDashboardPage = ({ onBack }) => {
             onClick={onClick}
             style={{
               display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '12px',
-              padding: '24px 16px', background: `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`,
-              border: `1px solid ${colors.border}`, borderRadius: '16px',
-              cursor: 'pointer', transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+              padding: '24px 12px', background: '#ffffff',
+              border: '1px solid #e2e8f0', borderRadius: '12px',
+              cursor: 'pointer', transition: 'border-color 150ms ease, box-shadow 150ms ease',
               flex: 1, minWidth: '100px'
             }}
             onMouseEnter={(e) => {
-              e.currentTarget.style.transform = 'translateY(-4px)';
-              e.currentTarget.style.boxShadow = `0 10px 25px -5px ${colors.shadow1}, 0 8px 10px -6px ${colors.shadow2}`;
-              e.currentTarget.style.background = `linear-gradient(135deg, ${colors.bg2} 0%, ${colors.border} 100%)`;
+              e.currentTarget.style.borderColor = colors.border;
+              e.currentTarget.style.boxShadow = '0 4px 12px rgba(15, 23, 42, 0.06)';
             }}
             onMouseLeave={(e) => {
-              e.currentTarget.style.transform = 'translateY(0)';
+              e.currentTarget.style.borderColor = '#e2e8f0';
               e.currentTarget.style.boxShadow = 'none';
-              e.currentTarget.style.background = `linear-gradient(135deg, ${colors.bg1} 0%, ${colors.bg2} 100%)`;
             }}
           >
             <div style={{
-              background: 'white', padding: '12px', borderRadius: '50%',
-              boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)', color: colors.iconColor,
-              display: 'flex', alignItems: 'center', justifyContent: 'center'
+              background: colors.bg1, width: '44px', height: '44px', borderRadius: '50%',
+              color: colors.iconColor, display: 'flex', alignItems: 'center', justifyContent: 'center',
+              transform: 'scale(0.85)'
             }}>
               {icon}
             </div>
-            <span style={{ fontWeight: '700', color: colors.textColor, fontSize: '14px', textAlign: 'center' }}>
+            <span style={{ fontWeight: '500', color: '#0f172a', fontSize: '14px', textAlign: 'center', lineHeight: 1.35 }}>
               {title}
             </span>
           </button>
@@ -7379,15 +7385,15 @@ const VendorDashboardPage = ({ onBack }) => {
               }}
             >
               <div className="modal-header" style={{
-                padding: '20px 24px',
-                background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
+                padding: '18px 24px',
+                background: '#ffffff',
                 borderBottom: '1px solid #e2e8f0',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'center'
               }}>
-                <h2 className="modal-title" style={{ margin: 0, fontSize: '1.25rem', fontWeight: '700', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ color: '#0ea5e9' }}>📋</span> Inspection Call Details - <span style={{ color: '#334155' }}>{call.call_no || call.callNumber}</span>
+                <h2 className="modal-title" style={{ margin: 0, fontSize: '18px', fontWeight: '600', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '10px' }}>
+                  <ClipboardList size={18} color="#64748b" /> Call {call.call_no || call.callNumber}
                 </h2>
                 <button
                   className="modal-close"
@@ -7396,7 +7402,7 @@ const VendorDashboardPage = ({ onBack }) => {
                     setSelectedCompletedCallForActions(null);
                   }}
                   style={{
-                    background: 'white', border: '1px solid #e2e8f0', borderRadius: '50%',
+                    background: 'white', border: '1px solid #e2e8f0', borderRadius: '8px',
                     width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center',
                     cursor: 'pointer', transition: 'all 0.2s ease', color: '#64748b', fontSize: '1.2rem', boxShadow: '0 1px 2px rgba(0,0,0,0.05)'
                   }}
@@ -7407,15 +7413,13 @@ const VendorDashboardPage = ({ onBack }) => {
 
               <div className="modal-body" style={{ maxHeight: '80vh', overflowY: 'auto', padding: '32px 24px' }}>
                 <div style={{
-                  background: 'linear-gradient(to right, #ffffff, #f8fafc)',
-                  padding: '20px',
+                  background: '#f8fafc',
+                  padding: '24px',
                   borderRadius: '12px',
                   border: '1px solid #e2e8f0',
-                  borderLeft: '4px solid #0ea5e9',
-                  marginBottom: '32px',
-                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)'
+                  marginBottom: '28px'
                 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '24px' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '24px' }}>
                     <div>
                       <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Call Number</label>
                       <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.call_no || '-'}</div>
@@ -7431,19 +7435,19 @@ const VendorDashboardPage = ({ onBack }) => {
                     </div>
                     <div>
                       <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Status</label>
-                      <div style={{ display: 'inline-block', background: '#f1f5f9', color: '#475569', padding: '4px 10px', borderRadius: '20px', fontSize: '14px', fontWeight: '600' }}>
-                        {call.workflowStatus ? call.workflowStatus.replace(/_/g, ' ') : '-'}
+                      <div style={{ display: 'inline-block', background: '#f0fdf4', color: '#15803d', border: '1px solid #bbf7d0', padding: '4px 12px', borderRadius: '999px', fontSize: '13px', fontWeight: '600' }}>
+                        {call.workflowStatus ? call.workflowStatus.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, ch => ch.toUpperCase()).replace(/\bTo\b/g, 'to').replace(/\bIbs\b/g, 'IBS') : '-'}
                       </div>
                     </div>
                     <div>
                       <label style={{ fontSize: '11px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.05em', fontWeight: '700', marginBottom: '4px', display: 'block' }}>Qty Offered / Accepted</label>
-                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.quantity_offered || '-'} / {call.quantity_accepted || '-'}</div>
+                      <div style={{ fontWeight: '600', fontSize: '16px', color: '#0f172a' }}>{call.quantity_offered != null ? Number(call.quantity_offered).toLocaleString() : '-'} / {call.quantity_accepted != null ? Number(call.quantity_accepted).toLocaleString() : '-'} <span style={{ fontSize: '13px', fontWeight: 400, color: '#64748b' }}>({(!call.uom || call.uom === 'N/A') ? 'Nos.' : call.uom})</span></div>
                     </div>
                   </div>
                 </div>
 
-                <h3 style={{ fontSize: '18px', fontWeight: '700', marginBottom: '20px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ color: '#3b82f6' }}>⚡</span> Actions & Documents
+                <h3 style={{ fontSize: '17px', fontWeight: '600', marginBottom: '18px', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <span style={{ color: '#f97316' }}>⚡</span> Actions & Documents
                 </h3>
 
                 <div style={{ display: 'flex', flexDirection: 'row', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }}>
