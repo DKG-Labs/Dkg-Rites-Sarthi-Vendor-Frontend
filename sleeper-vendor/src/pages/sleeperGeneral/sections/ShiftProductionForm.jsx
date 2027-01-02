@@ -583,7 +583,11 @@ const ShiftProductionForm = ({ onBack, onSave, lastBatchNumber, initialData, isR
             'RT-8838',
             'RT-4852',
             'RT-3504',
-            'RT-8326'
+            'RT-8326',
+            'RT-10133A',
+            'RT-10133B',
+            'RT-10133C',
+            'RT-10133D'
         ]
     };
 
